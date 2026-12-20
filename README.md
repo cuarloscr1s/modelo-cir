@@ -2,7 +2,9 @@
 
 Simulamos y estimamos el modelo de tasas de interés CIR en R, y lo aplicamos a la tasa de eurodólares a un mes de 1984 a 1998.
 
-$$dX_t = (\theta_1 - \theta_2 X_t)\,dt + \theta_3\sqrt{X_t}\,dW_t$$
+```math
+dX_t = (\theta_1 - \theta_2 X_t)\,dt + \theta_3\sqrt{X_t}\,dW_t
+```
 
 Proyecto final de Simulación Estocástica · Facultad de Ciencias, UNAM · 2026 · Equipo *MCMC – Muestreo Con Miedo Constante*
 
