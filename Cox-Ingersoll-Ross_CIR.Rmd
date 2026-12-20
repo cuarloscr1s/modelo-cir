@@ -1,0 +1,2406 @@
+---
+title: ""
+author: ""
+date: ""
+output:
+  pdf_document:
+    number_sections: true
+    latex_engine: xelatex
+  html_document: default
+header-includes:
+  - '\usepackage{booktabs}'
+  - '\usepackage{float}'
+  - '\usepackage{graphicx}'
+  - '\usepackage{amsmath}'
+  - '\usepackage{geometry}'
+  - '\usepackage{setspace}'
+  - '\geometry{top=1.2cm,bottom=2cm,left=2cm,right=2cm}'
+  - '\setstretch{1.1}'
+  - '\setlength{\parindent}{0pt}'
+  - '\setlength{\parskip}{6pt}'
+  - '\renewcommand{\figurename}{Figura}'
+  - '\renewcommand{\tablename}{Tabla}'
+---
+
+```{=latex}
+\begin{flushleft}
+\textbf{Simulación Estocástica}\\
+Equipo: MCMC - Muestreo Con Miedo Constante\\
+Proyecto: Modelo Cox - Ingersoll - Ross (CIR)
+\end{flushleft}
+
+\vspace{0.2cm}
+\hrule
+\vspace{0.5cm}
+```
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(
+  echo = FALSE,
+  warning = TRUE,
+  message = FALSE,
+  fig.align = "center"
+)
+rm(list = ls(all.names = TRUE))
+```
+
+```{r librerias, include=FALSE}
+# Manipulación de datos y gráficas (dplyr, tidyr, purrr, tibble, ggplot2)
+library(tidyverse)
+
+# Elaboración de tablas
+library(knitr)
+library(kableExtra)
+```
+
+\section{Introducción}
+
+La teoría del modelado de tasas de interés fue originalmente construida asumiendo una dinámica unidimensional específica para el proceso de tasa de interés instantánea $r$. El modelado directo de dicho comportamiento es muy conveniente, ya que todas las tasas y bonos pueden definirse fácilmente mediante argumentos que evitan el arbitraje, entendiendo el arbitraje como la acción de explotar brechas de precios temporales entre mercados, monedas o instruementos financieros. 
+
+Nos referimos a estos argumentos como: como la esperanza de un funcional del proceso $r$. Además, la existencia de una medida neutral al riesgo implica que el precio libre de arbitraje en el instante $t$ de un derecho contingente (un contrato financiero donde el pago futuro depende de una variable aleatoria) con pago $H_{T}$ en el instante $T$ viene dado por:
+
+$$
+H_{t} = E_{t} \{D(t,T) H_{T} \} = E_{t} \left\{ e^{-\int_{t}^{T}r(s)ds}H_{T} \right\} 
+$$
+
+donde $E_{t}$  se denota como  la esperanza condicional en el tiempo $t$ bajo esta medida.
+En finanzas se busca conocer el valor actual de un instrumento financiero cuyo pago se realizará en el futuro; entonces, bajo ciertas condiciones, podemos encontrar una medida de probabilidad la cual lleva por nombre medida neutral al riesgo, esta denotada por  $Q$.
+
+Bajo esta medida, los precios de los activos financieros descontados mediante la cuenta bancaria libre de riesgo se comportan como martingalas, esto nos permite expresar los precios actuales como esperanzas de los pagos futuros descontados.
+
+El enfoque pionero propuesto por Vasicek (1977) se basó en definir la dinámica de la tasa instantánea al contado $\textit{short rate}$ bajo la medida del mundo real (la cual describe el comportamiento estadístico de las variables financieras en el mundo real).
+
+La construcción de una cartera adecuada sin riesgo local (incertidumbre ligada a los movimientos aleatorios instantáneos de los activos financieros), como en Black y Scholes (1973), implica la existencia de un proceso estocástico que solo depende del tiempo actual y de la tasa instantánea al contado, y no de los vencimientos de los instrumentos financieros que componen la cartera. Este proceso, mejor conocido como precio de mercado del riesgo, define un cambio de medida de Girsanov desde la medida del mundo real $P$ hacia la medida neutral al riesgo $Q$. 
+
+Posteriormente Cox, Ingersoll, Ross (1985) desarrollaron un modelo de tasas de interés de corto plazo que describe la evolución estocástica de la tasa de interés instantánea. Pertenece a los modelos endógenos de la estructura temporal de tasas de interés, ya que esta última se obtiene como resultado de la dinámica del proceso, en lugar de incorporarse como un dato inicial.
+
+Su dinámica se caracteriza por la reversión a la media y por una volatilidad que depende del nivel de la tasa de interés.
+
+Los primeros modelos de tipos de interés instantáneos a corto plazo propuestos eran homogéneos en el tiempo, lo cual implica que la dinámica asumida dependía de constantes. El éxito de modelos como Vasicek (1977) y Cox-Ingersoll-Ross (1985) se debió principalmente a su capacidad para valorar analíticamente bonos y opciones sobre bonos. Sin embargo, estos modelos producen una estructura temporal endógena de los tipos de interés; es decir, la curva de tasas de interés para los distintos vencimientos es una consecuencia de la dinámica de la tasa de interés de corto plazo especificada por el modelo.
+
+\section{Modelo Cox-Ingersoll-Ross (CIR)}
+
+Cox, Ingersoll y Ross desarrollaron un modelo de equilibrio general en el que las tasas de interés se determinan a partir de las decisiones de consumo e inversión de los agentes económicos bajo incertidumbre. De este planteamiento se obtiene una dinámica cuya volatilidad depende de la raíz cuadrada del nivel de la tasa de interés. La estructura del modelo bajo la medida neutral al riesgo $Q$ es:
+
+$$
+dX_{t} = (\theta_{1} - \theta_{2}X_{t})dt + \theta_{3}\sqrt{X_{t}}dW_{t}, \quad X_{0}=x_{0}>0
+$$
+
+donde $\theta_{1},\theta_{2},\theta_{3} \in \mathbb{R}^{+}$, la deriva $(\theta_{1} - \theta_{2}X_{t})dt$ es el término de reversión a la media donde $\theta_{1}$ es el parámetro cosntante a la deriva mientras que $\theta_{2}$ es la velocidad de reversión a la media  y el término de difusión (volatilidad) es $\theta_{3}\sqrt{X_{t}}$. 
+
+Para asegurar que el proceso no pueda regresar al origen, debemos imponer que $2\theta_{1} \geq \theta_{3}^{2}$; es decir, el proceso es estrictamente positivo ya que:
+
+$$
+2\theta_{1} > \theta_{3}^{2} \implies \frac{2\theta_{1}}{\theta_{3}^{2}} > 1 
+$$
+Esta condición genera que la deriva sea suficientemente fuerte en relación con la volatilidad; a este requerimiento se le conoce como la \textbf{condición de Feller}. 
+
+Bajo esta condición si $X_0>0$, el origen es inaccesible
+y el proceso permanece estrictamente positivo casi seguramente. Si la condición no se satisface, el proceso puede alcanzar  el origen, aunque conserva su propiedad de no negatividad.
+
+El proceso $X_{t}$ tiene una distribución chi-cuadrado no central escalada. Definimos nuestra nueva variable aleatoria $Y_{t} = 2cX_{t}$ con:
+
+$$
+c_h = \frac{2\theta_2}
+{\theta_3^2(1-e^{-\theta_2h})}.
+$$
+
+la cual sigue una distribución condicional chi-cuadrado no central $Y_{t}|Y_{0}=y_{0} \sim \chi^{2}_{(\nu,\lambda)}$ con:
+
+$$
+\begin{aligned}
+\nu &= \frac{4\theta_{1}}{\theta_{3}^{2}} \\
+\lambda &= y_{0}e^{-\theta_{2}t} = 2c_{h}xe^{-\theta_{2}t}
+\end{aligned}
+$$
+
+donde $\chi^{2}(\nu,\lambda)$ denota la distribución chi-cuadrado no central con $\nu$ grados de libertad y parámetro de no centralidad $\lambda$. 
+
+Es importante mencionar el siguiente resultado: sean $\nu>0$ y $\lambda \geq 0$. Consideremos una variable aleatoria $N$ tal que:
+
+$N \sim \text{Poisson}\left(\frac{\lambda}{2}\right)$ y $Y$ una variable aleatoria cuya distribución condicional, dado $N=n$, es:
+
+
+$$
+Y|N=n \sim \text{Gamma}\left(\frac{\nu}{2}+n, \frac{1}{2}\right)
+$$
+
+Entonces, la distribución marginal de $Y$ es una chi-cuadrado no central con $\nu$ grados de libertad y parámetro de no centralidad $\lambda$. 
+
+\textbf{Demostración:}
+
+La función generadora de momentos de una variable aleatoria $Y \sim \chi^{2}_{(\nu,\lambda)}$ se describe como:
+
+
+$$
+\begin{aligned}
+M_{Y}(t) &= (1-2t)^{-\frac{\nu}{2}} \exp\left(\frac{\lambda t}{1-2t}\right), \quad t < \frac{1}{2}\\
+\frac{\lambda t}{1-2t} &= \frac{\lambda}{2}\left(\frac{1}{1-2t} - 1\right)
+\end{aligned}
+$$
+Por la propiedad de esperanza iterada tenemos que:
+
+$$
+\begin{aligned}
+M_Y(t)
+&= E(e^{tY})\\
+&= E\left[E(e^{tY}\mid N)\right]\\
+&= \sum_{n=0}^{\infty}
+E(e^{tY}\mid N=n)P(N=n).
+\end{aligned}
+$$
+
+Como $Y|N = n \sim \text{Gamma}\left(\frac{\nu}{2}+n, 2\right)$ (en parametrización forma-escala), entonces la función generadora de momentos (FGM) queda de la siguiente manera:
+
+su función generadora de momentos es:
+
+$$
+M(t) = (1-bt)^{-\alpha}, \quad t < \frac{1}{b}
+$$
+
+En consecuencia:
+
+$$
+M(t) = E(e^{tY}|N=n) = (1-2t)^{-\left(\frac{\nu}{2}+n\right)}
+$$
+
+Retomando:
+
+$$
+\begin{aligned}
+M_{Y}(t) &= \sum_{n=0}^{\infty}E(e^{tY}|N = n)P(N=n)\\
+&= \sum_{n=0}^{\infty}(1-2t)^{-\left(\frac{\nu}{2}+n\right)}e^{-\frac{\lambda}{2}}\frac{\left(\frac{\lambda}{2}\right)^{n}}{n!}\\
+&= (1-2t)^{-\frac{\nu}{2}} e^{-\frac{\lambda}{2}}\sum_{n=0}^{\infty}\frac{1}{n!}\left(\frac{\lambda}{2(1-2t)}\right)^{n}
+\end{aligned}
+$$ 
+
+Por la propiedad de la serie exponencial $e^{x} = \sum_{n=0}^{\infty}\frac{x^{n}}{n!}$ tenemos que:
+
+$$
+\begin{aligned}
+M_{Y}(t) &= e^{-\frac{\lambda}{2}}(1-2t)^{-\frac{\nu}{2}} \exp\left(\frac{\lambda}{2(1-2t)}\right)\\
+&= (1-2t)^{-\frac{\nu}{2}}\exp\left(\frac{\lambda}{2}\left(\frac{1}{1-2t}-1\right)\right)\\
+&= (1-2t)^{-\frac{\nu}{2}}\exp\left(\frac{\lambda t}{1-2t}\right)
+\end{aligned}
+$$
+
+Esta expresión coincide con la función generadora de momentos de una chi-cuadrado no central $\chi^{2}_{(\nu,\lambda)}$
+
+La construcción anterior permite expresar la distribución chi-cuadrada no central como una mezcla infinita de distribuciones Gamma (en parametrización forma-tasa):
+
+$$
+p_{\chi^{2}(\nu,\lambda)}(z) = \sum_{i=0}^{\infty}\frac{e^{-\frac{\lambda}{2}}\left(\frac{\lambda}{2}\right)^{i}}{i!}p_{\Gamma\left(i+\frac{\nu}{2},\, \frac{1}{2}\right)}(z)
+$$
+
+Además, recordemos que una distribución chi-cuadrada central con $v$ grados de libertad es equivalente a una distribución Gamma con parámetro de forma $\frac{v}{2}$ y parámetro de tasa $\frac{1}{2}$:
+
+$$
+\begin{aligned}
+p_{\Gamma\left(i+\frac{\nu}{2},\,\frac12\right)}(z)
+&=
+\frac{(1/2)^{i+\frac{\nu}{2}}}
+{\Gamma\left(i+\frac{\nu}{2}\right)}
+z^{i+\frac{\nu}{2}-1}e^{-z/2}\\
+&=
+p_{\chi^2_{\nu+2i}}(z).
+\end{aligned}
+$$
+
+En consecuencia, la densidad de una chi-cuadrada no central podemos expresarla como:
+
+$$
+p_{\chi^{2}(\nu,\lambda)}(z) = \sum_{i=0}^{\infty}
+\frac{e^{-\frac{\lambda}{2}}\left(\frac{\lambda}{2}\right)^{i}}{i!}
+p_{\chi^{2}(\nu+2i)}(z)
+$$
+
+donde $p_{\chi^{2}(\nu+2i)}(z)$ denota la densidad de una distribución chi-cuadrada central con $\nu+2i$ grados de libertad.
+
+Finalmente, aplicando el teorema de cambio de variable mediante la transformación $Y_{t} = 2c_hX_{t}$ (cuyo jacobiano es $\frac{dz}{dx} = 2c_h$), la densidad de transición explícita de $X_{t}$ dado $X_{0} = x_{0}$ está dada por:
+
+$$
+\begin{aligned}
+p_{X_t\mid X_s}(x\mid x_s)
+&=2c_h\,p_{\chi^2(\nu,\lambda_h)}(2c_hx)
+&&\text{(Cambio de variable)}\\[6pt]
+&=2c_h\sum_{i=0}^{\infty}
+\frac{e^{-\lambda_h/2}(\lambda_h/2)^i}{i!}
+p_{\chi^2_{\nu+2i}}(2c_hx)
+&&\text{(Sustitución de la mezcla)}\\[6pt]
+&=2c_h\sum_{i=0}^{\infty}
+\frac{e^{-c_hx_se^{-\theta_2h}}
+(c_hx_se^{-\theta_2h})^i}{i!}\\
+&\qquad \cdot
+\frac{(1/2)^{i+\frac{2\theta_1}{\theta_3^2}}}
+{\Gamma\left(i+\frac{2\theta_1}{\theta_3^2}\right)}
+(2c_hx)^{i+\frac{2\theta_1}{\theta_3^2}-1}
+e^{-c_hx}
+&&\text{(Sustitución de parámetros)}\\[6pt]
+&=c_h e^{-c_h(x+x_se^{-\theta_2h})}
+\sum_{i=0}^{\infty}
+\frac{(c_hx_se^{-\theta_2h})^i}
+{i!\,\Gamma\left(i+\frac{2\theta_1}{\theta_3^2}\right)}
+(c_hx)^{i+\frac{2\theta_1}{\theta_3^2}-1}
+&&\text{(Simplificación).}
+\end{aligned}
+$$
+
+donde $c_h= \frac{2\theta_2}{\theta_3^2(1-e^{-\theta_2h})},\qquad h=t-s,$
+
+La esperanza y varianza condicional bajo $\mathcal{F}_{s}$ están dadas por:
+
+$$
+\begin{aligned}
+\mathbf{E}[X_{t}|\mathcal{F}_{s}] &= \frac{1}{2c_{t-s}}\mathbf{E}[Y_{t}|\mathcal{F}_{s}] && \text{(Definición de X)} \\[6pt]
+&= \frac{1}{2c_{t-s}}(\nu + \lambda_{t-s}) && \text{(Esperanza de Y)} \\[6pt]
+&= \frac{1}{2c_{t-s}}\left(\frac{4\theta_{1}}{\theta_{3}^{2}} + 2c_{t-s} X_{s} e^{-\theta_{2}(t-s)}\right) && \text{(Sustituyendo parámetros)} \\[6pt]
+&= \frac{2\theta_{1}}{c_{t-s}\theta_{3}^{2}} + X_{s} e^{-\theta_{2}(t-s)} && \text{(Reducción)} \\[6pt]
+&= \frac{\theta_{1}}{\theta_{2}} \left(1-e^{-\theta_{2}(t-s)}\right) + X_{s} e^{-\theta_{2}(t-s)} && \text{(Sustitución de c)} \\[6pt]
+\end{aligned}
+$$
+
+$$
+\begin{aligned}
+\mathbf{Var}[X_{t}|\mathcal{F}_{s}] &= \frac{1}{(2c_{t-s})^{2}}\mathbf{Var}[Y_{t}|\mathcal{F}_{s}] && \text{(Definición de X)} \\[6pt]
+&= \frac{1}{4c^{2}_{t-s}}2(\nu + 2\lambda_{t-s}) && \text{(Varianza de Y)} \\[6pt]
+&= \frac{1}{2c^{2}_{t-s}}(\nu + 2\lambda_{t-s}) && \text{(Simplificación)} \\[6pt]
+&= \frac{1}{2c^{2}_{t-s}}\left(\frac{4\theta_{1}}{\theta_{3}^{2}} + 4c_{t-s} X_{s} e^{-\theta_{2}(t-s)}\right) && \text{(Sustituyendo parámetros)} \\[6pt]
+&= \frac{\theta_{1}\theta_{3}^{2}}{2\theta_{2}^{2}}\left(1-e^{-\theta_{2}(t-s)}\right)^{2} + \frac{\theta_{3}^{2}}{\theta_{2}} X_{s} e^{-\theta_{2}(t-s)}\left(1-e^{-\theta_{2}(t-s)}\right) && \text{(Sustitución de c)}
+\end{aligned}
+$$
+
+La covarianza condicional entre $X_s$ y $X_t$, dado 
+$\mathcal{F}_u$, para $u\leq s\leq t$, está dada por:
+
+$$
+\begin{aligned}
+\mathbf{Cov}[X_{s}, X_{t} \mid \mathcal{F}_{u}] &= \mathbf{E}[X_{s} X_{t} \mid \mathcal{F}_{u}] - \mathbf{E}[X_{s} \mid \mathcal{F}_{u}]\mathbf{E}[X_{t} \mid \mathcal{F}_{u}] \\[6pt]
+&= \mathbf{E}\left[X_{s}\,\mathbf{E}[X_{t} \mid \mathcal{F}_{s}] \;\middle|\; \mathcal{F}_{u}\right] - \mathbf{E}[X_{s} \mid \mathcal{F}_{u}]\mathbf{E}[X_{t} \mid \mathcal{F}_{u}] \\[6pt]
+&= \mathbf{E}\left[X_{s}\left(\frac{\theta_{1}}{\theta_{2}}\left(1-e^{-\theta_{2}(t-s)}\right) + X_{s}e^{-\theta_{2}(t-s)}\right) \;\middle|\; \mathcal{F}_{u}\right] - \mathbf{E}[X_{s} \mid \mathcal{F}_{u}]\left(\frac{\theta_{1}}{\theta_{2}}\left(1-e^{-\theta_{2}(t-u)}\right) + X_{u}e^{-\theta_{2}(t-u)}\right) \\[6pt]
+&= \frac{\theta_{1}}{\theta_{2}}\left(1-e^{-\theta_{2}(t-s)}\right)\mathbf{E}[X_{s} \mid \mathcal{F}_{u}] + e^{-\theta_{2}(t-s)}\mathbf{E}[X_{s}^{2} \mid \mathcal{F}_{u}] - \mathbf{E}[X_{s} \mid \mathcal{F}_{u}]\left(\frac{\theta_{1}}{\theta_{2}}\left(1-e^{-\theta_{2}(t-u)}\right) + X_{u}e^{-\theta_{2}(t-u)}\right) \\[6pt]
+&= e^{-\theta_{2}(t-s)}\mathbf{E}[X_{s}^{2} \mid \mathcal{F}_{u}] + \mathbf{E}[X_{s} \mid \mathcal{F}_{u}]\left(\frac{\theta_{1}}{\theta_{2}}\left(1-e^{-\theta_{2}(t-s)}\right) - \frac{\theta_{1}}{\theta_{2}}\left(1-e^{-\theta_{2}(t-u)}\right) - X_{u}e^{-\theta_{2}(t-u)}\right) \\[6pt]
+&= e^{-\theta_{2}(t-s)}\mathbf{E}[X_{s}^{2} \mid \mathcal{F}_{u}] - e^{-\theta_{2}(t-s)}\mathbf{E}[X_{s} \mid \mathcal{F}_{u}]\left(\frac{\theta_{1}}{\theta_{2}}\left(1-e^{-\theta_{2}(s-u)}\right) + X_{u}e^{-\theta_{2}(s-u)}\right) \\[6pt]
+&= e^{-\theta_{2}(t-s)}\left(\mathbf{E}[X_{s}^{2} \mid \mathcal{F}_{u}] - \left(\mathbf{E}[X_{s} \mid \mathcal{F}_{u}]\right)^{2}\right) \\[6pt]
+&= e^{-\theta_{2}(t-s)}\mathbf{Var}[X_{s} \mid \mathcal{F}_{u}] \\[6pt]
+&= e^{-\theta_{2}(t-s)}\left[\frac{\theta_{1}\theta_{3}^{2}}{2\theta_{2}^{2}}\left(1-e^{-\theta_{2}(s-u)}\right)^{2} + \frac{\theta_{3}^{2}}{\theta_{2}} X_{u} e^{-\theta_{2}(s-u)}\left(1-e^{-\theta_{2}(s-u)}\right)\right] \\[6pt]
+&= \frac{\theta_{1}\theta_{3}^{2}}{2\theta_{2}^{2}}e^{-\theta_{2}(t-s)}\left(1-e^{-\theta_{2}(s-u)}\right)^{2} + \frac{\theta_{3}^{2}}{\theta_{2}} X_{u} e^{-\theta_{2}(t-u)}\left(1-e^{-\theta_{2}(s-u)}\right)
+\end{aligned}
+$$
+
+Para obtener la distribución invariante del proceso CIR, 
+utilizamos la ecuación de Fokker-Planck.
+
+En general, para un proceso de difusión de la forma:
+
+$$
+dX_{t} = \mu X_{t}dt + \sigma X_{t}dWt
+$$
+con deriva $\mu X_{t}dt$ y difusción $\sigma X_{t}dWt$. Sea la densidad $f(x,t)$ la cual satisface 
+
+$$
+\frac{d}{dx}f(x,t) = \frac{d}{dx} \mu(x) f(x,t) + \frac{1}{2}\frac{d^{2}}{dx^{2}}\sigma(x) f(x,t) 
+$$ 
+
+Por lo tanto la ecuación de $Fokker-Planck$ queda expresada como y además por definición de dsitribución invariante (estacionaria) se debe cumplir que $\frac{d}{dx}\pi(x) = 0$, entonces
+
+
+$$
+\begin{aligned}
+-\frac{d}{dx}\big[\mu(x)\pi(x)\big]
++\frac{1}{2}\frac{d^2}{dx^2}
+\big[\tilde{\sigma}^2(x)\pi(x)\big]
+&=0
+&&\text{(Ecuación de Fokker-Planck)}\\[6pt]
+-\frac{d}{dx}(\theta_1-\theta_2x)\pi(x)
++\frac{1}{2}\frac{d}{dx}
+\big[\theta_3^2x\pi(x)\big]
+&=0
+&&\text{(Integrando respecto a }x\text{)}\\[6pt]
+\frac{1}{2}\frac{d}{dx}
+\big[\theta_3^2x\pi(x)\big]
+&=(\theta_1-\theta_2x)\pi(x)
+&&\text{(Reordenando términos)}\\[6pt]
+\frac{1}{2}\theta_3^2
+\big[\pi(x)+x\pi'(x)\big]
+&=(\theta_1-\theta_2x)\pi(x)
+&&\text{(Regla del producto)}
+\end{aligned}
+$$
+Dividiendo ambos lados entre $\frac{1}{2}\theta_3^2\pi(x)$ y despejando la derivada logarítmica, obtenemos:
+
+$$
+\begin{aligned}
+1+x\frac{\pi'(x)}{\pi(x)}
+&=\frac{2(\theta_1-\theta_2x)}{\theta_3^2}
+&&\text{(Dividiendo)}\\[6pt]
+\frac{\pi'(x)}{\pi(x)}
+&=\left(\frac{2\theta_1}{\theta_3^2}-1\right)\frac{1}{x}
+-\frac{2\theta_2}{\theta_3^2}
+&&\text{(Despejando)}\\[6pt]
+\ln\big(\pi(x)\big)
+&=\left(\frac{2\theta_1}{\theta_3^2}-1\right)\ln(x)
+-\frac{2\theta_2}{\theta_3^2}x+C
+&&\text{(Integrando respecto a }x\text{)}\\[6pt]
+\pi(x)
+&=Kx^{\frac{2\theta_1}{\theta_3^2}-1}
+e^{-\frac{2\theta_2}{\theta_3^2}x},
+\quad x>0
+&&\text{(Aplicando exponencial)}
+\end{aligned}
+$$
+
+Donde $K=e^C$ es una constante de normalización. Para determinar $K$, requerimos la condición de densidad:$\int_0^\infty \pi(x),dx=1$ y utilizamos la de la integral Gamma $\int_{0}^{\infty} x^{a-1} e^{-bx} \, dx = \frac{\Gamma(a)}{b^{a}}, \qquad a, b > 0$ con los parámetros de la forma:
+$a=\frac{2\theta_1}{\theta_3^2},\quad b=\frac{2\theta_2}{\theta_3^2}$: 
+
+Entonces la condición de normalización implica que: 
+
+$$
+K\frac{
+\Gamma\left(\frac{2\theta_1}{\theta_3^2}\right)
+}{
+\left(\frac{2\theta_2}{\theta_3^2}\right)^{\frac{2\theta_1}{\theta_3^2}}
+}=1
+$$
+
+$$
+\begin{aligned}
+\pi(x)
+&=
+\frac{
+\left(\frac{2\theta_2}{\theta_3^2}\right)^{\frac{2\theta_1}{\theta_3^2}}
+}{
+\Gamma\left(\frac{2\theta_1}{\theta_3^2}\right)
+}
+x^{\frac{2\theta_1}{\theta_3^2}-1}
+e^{-\frac{2\theta_2}{\theta_3^2}x}
+\end{aligned}
+$$
+
+Esta expresión corresponde a una distribución Gamma con parámetro de forma $\alpha=\frac{2\theta_1}{\theta_3^2}$ y parámetro de escala
+$\beta=\frac{\theta_3^2}{2\theta_2}$. Por consiguiente, la distribución estacionaria del proceso CIR bajo nuestra parametrización es
+
+$$
+X_\infty\sim
+Gamma\left(
+\frac{2\theta_1}{\theta_3^2},
+\frac{\theta_3^2}{2\theta_2}
+\right)
+$$
+Por tanto, cuando $t\to\infty$
+
+$$
+X_t\xrightarrow[t\to\infty]{d}
+Gamma\left(
+\frac{2\theta_1}{\theta_3^2},
+\frac{\theta_3^2}{2\theta_2}
+\right)
+$$
+La media y la varianza de esta distribución estacionaria son:
+
+$$
+\mathbb E[X_\infty]
+=\alpha\beta
+=\frac{\theta_1}{\theta_2}
+$$
+La media estacionaria coincide con el nivel de equilibrio 
+de largo plazo del proceso, lo que refleja una de las 
+propiedades fundamentales del modelo CIR: la reversión 
+a la media.
+
+Por otra parte, la varianza estacionaria es:
+$$
+\operatorname{Var}(X_\infty)
+=\alpha\beta^2
+=\frac{\theta_1\theta_3^2}{2\theta_2^2}.
+$$
+
+
+Este resultado muestra que la dispersión de la 
+distribución estacionaria aumenta con los parámetros 
+$\theta_1$ y $\theta_3$, mientras que disminuye cuando 
+aumenta la velocidad de reversión a la media $\theta_2$, 
+manteniendo constantes los demás parámetros.
+
+
+Finalmente, la condición de Feller no es necesaria 
+para la existencia de esta distribución estacionaria. 
+Dicha condición determina si el proceso puede alcanzar 
+el origen, pero la distribución Gamma estacionaria 
+existe también cuando dicha condición no se satisface.
+
+
+$$
+\begin{aligned}
+\mathbf{Cov}(X_{s}, X_{t}) &= \mathbf{E}[X_{s}X_{t}] - \mathbf{E}[X_{t}]\mathbf{E}[X_{s}] && \text{(Definición de covarianza)} \\[6pt]
+&= \mathbf{E}[\mathbf{E}(X_{s}X_{t} \mid \mathcal{F}_{s})] - \mathbf{E}[X_{t}]\mathbf{E}[X_{s}] && \text{(Esperanza iterada)} \\[6pt]
+&= \mathbf{E}[X_{s}\mathbf{E}[X_{t} \mid \mathcal{F}_{s}]] - \mathbf{E}[X_{t}]\mathbf{E}[X_{s}] && \text{($X_s$ es $\mathcal{F}_s$-medible)} \\[6pt]
+&= \mathbf{E}\left[X_{s} \left( X_{s}e^{-\theta_{2}(t-s)} + \frac{\theta_{1}}{\theta_{2}}(1-e^{-\theta_{2}(t-s)}) \right) \right] - \mathbf{E}[X_{t}]\mathbf{E}[X_{s}] && \text{(Esperanza condicional)} \\[6pt]
+&= e^{-\theta_{2}(t-s)}\mathbf{E}[X_{s}^{2}] + \frac{\theta_{1}}{\theta_{2}}(1-e^{-\theta_{2}(t-s)})\mathbf{E}[X_{s}] - \mathbf{E}[X_{t}]\mathbf{E}[X_{s}] && \text{(Distribuyendo)} \\[6pt]
+&= e^{-\theta_{2}(t-s)} \left(\mathbf{Var}(X_{s}) + (\mathbf{E}[X_{s}])^{2}\right) + \frac{\theta_{1}}{\theta_{2}}(1-e^{-\theta_{2}(t-s)})\mathbf{E}[X_{s}] - \mathbf{E}[X_{t}]\mathbf{E}[X_{s}] && \text{(Definición de varianza)}
+\end{aligned}
+$$
+Al sustituir $\mathbf{E}[X_{t}] = e^{-\theta_{2}(t-s)}\mathbf{E}[X_{s}] + \frac{\theta_{1}}{\theta_{2}}(1-e^{-\theta_{2}(t-s)})$ aplicando esperanza iterada y, por último, desarrollando la expresión resultante tenemos que:
+
+$$
+\begin{aligned}
+\mathbf{Cov}(X_{t}, X_{s}) &= e^{-\theta_{2}(t-s)}\mathbf{Var}(X_{s}), \quad s \leq t \\[6pt]
+&= e^{-\theta_{2}(t-s)}\frac{\theta_{1}\theta_{3}^{2}}{2\theta_{2}^{2}} && \text{(Bajo distribución estacionaria)}
+\end{aligned}
+$$
+Por lo tanto, la covarianza entre dos observaciones del proceso depende de la varianza en el instante inicial y decrece exponencialmente con la distancia temporal entre ambas observaciones.
+
+Bajo condiciones de estacionariedad, la varianza de $X_s$ coincide con la varianza de la distribución invariante.
+
+
+Como complemento, analizaremos cómo se comporta su función de autocorrelación estacionaria del proceso:
+
+$$
+\begin{aligned}
+\rho(s,t) &= \frac{\mathbf{Cov}(X_{s}, X_{t})}{\sqrt{\mathbf{Var}(X_{s})\mathbf{Var}(X_{t})}} && \text{(Definición)} \\[6pt]
+&= \frac{e^{-\theta_{2}(t-s)}\frac{\theta_{1}\theta_{3}^{2}}{2\theta_{2}^{2}}}{\sqrt{\left(\frac{\theta_{1}\theta_{3}^{2}}{2\theta_{2}^{2}}\right)\left(\frac{\theta_{1}\theta_{3}^{2}}{2\theta_{2}^{2}}\right)}} && \text{(Sustituyendo)} \\[6pt]
+&= \frac{e^{-\theta_{2}(t-s)}\frac{\theta_{1}\theta_{3}^{2}}{2\theta_{2}^{2}}}{\frac{\theta_{1}\theta_{3}^{2}}{2\theta_{2}^{2}}} \\[6pt]
+&= e^{-\theta_{2}(t-s)}, \quad s \leq t
+\end{aligned}
+$$
+La función de autocorrelación estacionaria depende
+únicamente del parámetro $\theta_2$, que representa
+la velocidad de reversión a la media. Por lo tanto,
+un mayor valor de $\theta_2$ implica que la correlación
+entre observaciones separadas por un mismo intervalo
+de tiempo disminuye más rápidamente.
+
+\section{Métodos de Simulación}
+\subsection{Simulación mediante chi-cuadrada no central}
+
+En este apartado presentamos la simulación del proceso CIR
+mediante su distribución de transición exacta. Recordemos
+que, para $0\leq s<t$, la distribución condicional de
+$X_t$, dado el estado actual $X_s=x_s$, es una
+chi-cuadrada no central escalada. Es decir:
+
+$$
+2c_hX_t\mid X_s=x_s
+\sim\chi^2_{\nu,\lambda_h},
+$$
+
+donde:
+
+$$
+c_h=\frac{2\theta_2}
+{\theta_3^2(1-e^{-\theta_2h})},
+\qquad h=t-s,
+$$
+
+$$
+\nu=\frac{4\theta_1}{\theta_3^2},
+\qquad
+\lambda_h=2c_hx_se^{-\theta_2h}.
+$$
+
+Para generar una trayectoria consideramos el intervalo
+de tiempo $[0,T]$, dividido en $n$ subintervalos
+equidistantes, de manera que:
+
+$$
+0=t_0<t_1<\cdots<t_n=T,
+\qquad
+\Delta t=\frac{T}{n}.
+$$
+
+En cada paso, utilizamos la distribución condicional
+del proceso para generar el siguiente valor. Definiendo
+$c_{\Delta t}$ como:
+
+$$
+c_{\Delta t}=
+\frac{2\theta_2}
+{\theta_3^2(1-e^{-\theta_2\Delta t})},
+$$
+
+obtenemos:
+
+$$
+2c_{\Delta t}X_{t_{i+1}}\mid X_{t_i}
+\sim\chi^2_{\nu,\lambda_i},
+$$
+
+donde:
+
+$$
+\lambda_i=
+2c_{\Delta t}X_{t_i}e^{-\theta_2\Delta t}.
+$$
+
+Por lo tanto, la actualización de la trayectoria
+se realiza mediante:
+
+$$
+X_{t_{i+1}}=\frac{Y_{i+1}}{2c_{\Delta t}},
+\qquad
+Y_{i+1}\mid X_{t_i}
+\sim\chi^2_{\nu,\lambda_i}.
+$$
+
+```{r Código para Simulación Exacta de Trayectorias del Proceso CIR , include=FALSE}
+
+CIR_exacta = function(x0, theta1, theta2, theta3, t, n){
+
+  ### Verificación de Parámetros
+
+  parametros = list(
+    x0 = x0,
+    theta1 = theta1,
+    theta2 = theta2,
+    theta3 = theta3,
+    t = t,
+    n = n
+  )
+
+  for(nombre in names(parametros)){
+
+    x = parametros[[nombre]]
+
+    if(!is.numeric(x) || length(x) != 1 ||
+       !is.finite(x) || x <= 0){
+
+      stop(paste("Error:", nombre,
+                 "debe ser un número positivo y finito"))
+    }
+  }
+
+  if(n != floor(n)){
+    stop("Error: n debe ser un entero positivo")
+  }
+
+  ### Condición de Feller
+
+  if(2 * theta1 < theta3^2){
+    warning("Advertencia: No se cumple la condición de Feller")
+  }
+
+  ### Tiempos
+
+  dt = t / n
+
+  times = seq(0, t, length.out = n + 1)
+
+  ### Parámetros
+
+  nu = 4 * theta1 / theta3^2
+
+  c = 2 * theta2 /
+    (theta3^2 * (1 - exp(-theta2 * dt)))
+
+  Xt = numeric(n + 1)
+
+  ### Condición Inicial
+
+  Xt[1] = x0
+
+  ### Simulación recursiva
+
+  for(i in 1:n){
+
+    lambda = 2 * c * Xt[i] * exp(-theta2 * dt)
+
+    Y = rchisq(
+      1,
+      df = nu,
+      ncp = lambda
+    )
+
+    Xt[i + 1] = Y / (2 * c)
+
+  }
+
+  ### Resultados
+
+  return(data.frame(
+    tiempo = times,
+    proceso = Xt
+  ))
+
+}
+```
+
+```{r Simulación del Proceso CIR Exacto, include=FALSE}
+
+set.seed(46)
+
+### Parámetros del modelo
+
+x0 = 0.05
+
+theta1 = 0.16
+
+theta2 = 2
+
+theta3 = 0.15
+
+### Parámetros de simulación
+
+t = 10
+
+n = 1000
+
+### Simulación del proceso CIR
+
+data_exacta = CIR_exacta(
+  x0, theta1, theta2, theta3, t, n
+)
+```
+
+```{r Gráfica de Trayectoria Mediante Distribución Chi-Cuadrada no Central, include = FALSE,  fig.cap="Trayectoria del proceso CIR mediante simulación exacta",fig.width=8, fig.height=5, out.width="72%"}
+
+ggplot(data_exacta, aes(x = tiempo, y = proceso)) +
+  geom_line() +
+  geom_hline(
+    yintercept = theta1 / theta2,
+    color = "red",
+    linetype = "dashed"
+  ) +
+  labs(
+    title = "Simulación Exacta del Proceso CIR",
+    subtitle = paste0(
+      "x0 = ", x0,
+      " | theta1 = ", theta1,
+      " | theta2 = ", theta2,
+      " | theta3 = ", theta3,
+      " | T = ", t,
+      " | n = ", n
+    ),
+    x = "Tiempo",
+    y = expression(X[t])
+  ) +
+  theme_minimal()
+
+```
+
+\subsection{Aproximación Euler - Maruyama}
+
+Una de las formas de aproximación más utilizadas es el método de Euler, originalmente utilizado para generar soluciónes a ecuaciones diferenciales deterministicas. La idea es mediante un proceso de $It\hat{o}$ $\{X_{t}\}_{0 \leq t \leq T}$, solución de la ecuación diferencial estocástica 
+
+
+Consideremos un proceso de Itô $\{X_t\}_{0\leq t\leq T}$,
+solución de la ecuación diferencial estocástica:
+
+$$
+dX_{t} = b(t,X_{t})dt + \sigma(t,X_{t})dW_{t}, \quad X_{t_{0}}= X_{0}
+$$
+discretización $0 = t_{0} < t_{1} < ... < t_{n} = T$ en el intervalo $[0,T]$. La aproximación de Euler de un X es un proceso estocástico continuo y que satisface el siguiente esquema iterativo 
+
+$$
+Y_{i+1} = Y_{i} + b(t_{i}, Y_{i})(t_{i+1}-t_{i}) + \sigma(t_{i}, Y_{i})(W_{i+1}-W_{i}),   \quad \text{para i =0,1,2,..,N-1}, \quad Y_{0} = X_{0} 
+$$
+
+Seguiremos la siguiente notacion $Y(t_{i}) = Y_{i}$ y $W(t_{i}) = W_{i}$. Usualmente los incrementos en los tiempos los denotamos como $\Delta t = t_{i+1}-t_{i}$ y se considera constante, es decir $\Delta t = \frac{T}{N}$ 
+
+Aplicando la aproximación de Euler-Mayurama al modelo CIR obtenemos lo siquiente
+
+$$
+X_{i+1} = X_{i} + (\theta_{1} - \theta_{2}X_{i})\Delta t + \theta_{3}\sqrt{X_{i}\Delta t}Z_{i}, \quad Z_{i} \sim N(0,1)
+$$
+
+Sin embargo el término $\theta_{3}\sqrt{X_{i}\Delta t}Z_{i}$ nos puede generar problemas en la práctica ya que $Z_{i}$ puede tomar valores en todos los reales, en particular valores negativos. Es decir si $X_{i}<0$ nuestro siguiente paso deberíamos calcular $\sqrt{X_{i}}$ el cual con probabilidad distinta de cero podria ser negativo.
+Una de las soluciones a este problema es aplicar truncamiento al término mencionado, es decir el proceso mediante
+la aproximación de Euler se expresaría como
+
+$$
+X_{i+1} = X_{i} + (\theta_{1} - \theta_{2}X_{i})\Delta t + \theta_{3}\sqrt{max(X_{i},0)\Delta t}Z_{i}, \quad Z_{i} \sim N(0,1)
+$$
+Este ajuste permite evaluar el término de difusión incluso cuando la aproximación toma valores negativos. Sin embargo, el truncamiento no garantiza que la trayectoria aproximada permanezca siempre positiva.
+
+```{r Simulación del Proceso CIR mediante Euler Maruyama, include=FALSE}
+CIR_Euler= function(x0, theta1, theta2, theta3, t, n){
+
+  ### Verificación de Parámetros
+
+  parametros = list(
+    x0 = x0,
+    theta1 = theta1,
+    theta2 = theta2,
+    theta3 = theta3,
+    t = t,
+    n = n
+  )
+
+  for(nombre in names(parametros)){
+
+    x = parametros[[nombre]]
+
+    if(!is.numeric(x) || length(x) != 1 ||
+       !is.finite(x) || x <= 0){
+
+      stop(paste("Error:", nombre,
+                 "debe ser un número positivo y finito"))
+    }
+  }
+
+  if(n != floor(n)){
+    stop("Error: n debe ser un entero positivo")
+  }
+
+  ### Condición de Feller
+
+  if(2 * theta1 < theta3^2){
+    warning("Advertencia: No se cumple la condición de Feller")
+  }
+
+  ### Tiempos
+
+  dt = t / n
+
+  times = seq(0, t, length.out = n + 1)
+
+  ### Vector del proceso
+
+  Xt = numeric(n + 1)
+
+  ### Condición Inicial
+
+  Xt[1] = x0
+
+  ### Simulación recursiva mediante Euler con truncamiento
+
+  for(i in 1:n){
+
+    Z = rnorm(1)
+
+    Xt[i + 1] = Xt[i] +
+      (theta1 - theta2 * Xt[i]) * dt +
+      theta3 * sqrt(max(Xt[i], 0) * dt) * Z
+
+  }
+
+  ### Resultados
+
+  return(data.frame(
+    tiempo = times,
+    proceso = Xt
+  ))
+
+}
+
+```
+
+```{r Simulación del Proceso CIR  Euler Maruyama, include=FALSE}
+
+set.seed(46)
+
+### Parámetros del modelo
+
+x0 = 0.05
+
+theta1 = 0.16
+
+theta2 = 2
+
+theta3 = 0.15
+
+### Parámetros de simulación
+
+t = 10
+
+n = 1000
+
+### Simulación del proceso CIR
+
+data_Euler = CIR_Euler(
+  x0, theta1, theta2, theta3, t, n
+)
+```
+
+```{r Gráfica de Trayectoria Mediante Euler - Maruyama, include = FALSE,  fig.cap="Trayectoria del proceso CIR mediante Euler-Maruyama",fig.width=8, fig.height=5, out.width="72%"}
+
+ggplot(data_Euler, aes(x = tiempo, y = proceso)) +
+  geom_line() +
+  geom_hline(
+    yintercept = theta1 / theta2,
+    color = "red",
+    linetype = "dashed"
+  ) +
+  labs(
+    title = "Simulación mediante Euler - Maruyama",
+    subtitle = paste0(
+      "x0 = ", x0,
+      " | theta1 = ", theta1,
+      " | theta2 = ", theta2,
+      " | theta3 = ", theta3,
+      " | T = ", t,
+      " | n = ", n
+    ),
+    x = "Tiempo",
+    y = expression(X[t])
+  ) +
+  theme_minimal()
+
+```
+\subsection{Aproximación Milstein}
+
+EL esquema de Milstein implementa el lema de $It\hat{o}$ para aumentar la precisión de la aproximación añadiendo el término de segundo orden. Denotado como $\sigma_{x}$ la derivada parcial de $\sigma(t,x)$ con respecto a x, la aproximación de Milstein se describe como;
+
+
+$$
+Y_{i+1}=Y_i+b(t_i,Y_i)\Delta t_i
++\sigma(t_i,Y_i)\Delta W_i
++\frac{1}{2}\sigma(t_i,Y_i)\sigma_x(t_i,Y_i)
+\left[(\Delta W_i)^2-\Delta t_i\right].
+$$
+
+Calculamos la derivida de la función de difusión respecto a x es 
+$$
+\frac{d}{dx}\left(\theta_3\sqrt{x}\right)
+=\frac{\theta_3}{2\sqrt{x}},
+\qquad x>0.
+$$
+
+Entonces el término de segundo orden de Milstein queda como 
+
+$$
+\begin{aligned}
+\frac12\sigma(t,x)\sigma_x(t,x)
+&=\frac12
+\left(\theta_3\sqrt{x}\right)
+\left(\frac{\theta_3}{2\sqrt{x}}\right)\\[6pt]
+&=\frac{\theta_3^2}{4}
+\end{aligned}
+$$
+Por tanto nuestra expresión final queda como 
+
+$$
+\begin{aligned}
+X_{i+1}={}&X_i+
+(\theta_1-\theta_2X_i)\Delta t+\theta_3\sqrt{X_i\Delta t}\,Z_i+\frac{\theta_3^2}{4}\Delta t(Z_i^2-1), \quad Z_{i}\sim N(0,1)
+\end{aligned}
+$$
+Es importante señalar que, aunque el proceso CIR cumpla
+la condición de Feller $2\theta_1\geq\theta_3^2$,
+esto no garantiza que las aproximaciones numéricas
+de Euler-Maruyama y Milstein permanezcan positivas.
+
+```{r Simulación del Proceso CIR mediante Aproximación Milsten, include=FALSE}
+
+CIR_Milstein = function(x0, theta1, theta2, theta3, t, n){
+
+  ### Verificación de Parámetros
+  parametros = list(
+    x0 = x0,
+    theta1 = theta1,
+    theta2 = theta2,
+    theta3 = theta3,
+    t = t,
+    n = n
+  )
+
+  for(nombre in names(parametros)){
+    x = parametros[[nombre]]
+
+    if(!is.numeric(x) || length(x) != 1 ||
+       !is.finite(x) || x <= 0){
+      stop(paste("Error:", nombre,
+                 "debe ser un número positivo y finito"))
+    }
+  }
+
+  if(n != floor(n)){
+    stop("Error: n debe ser un entero positivo")
+  }
+
+  ### Condición de Feller
+  if(2 * theta1 < theta3^2){
+    warning("No se cumple la condición de Feller")
+  }
+
+  ### Discretización del tiempo
+  dt = t / n
+  tiempos = seq(0, t, length.out = n + 1)
+
+  ### Inicialización del proceso
+  Xt = numeric(n + 1)
+  Xt[1] = x0
+
+  ### Simulación mediante el método de Milstein
+  for(i in 1:n){
+
+    Z = rnorm(1)
+
+    Xt[i + 1] =
+      Xt[i] +
+      (theta1 - theta2 * Xt[i]) * dt +
+      theta3 * sqrt(max(Xt[i], 0)) * sqrt(dt) * Z +
+      (theta3^2 / 4) * dt * (Z^2 - 1)
+  }
+
+  ### Resultados
+  return(data.frame(
+    tiempo = tiempos,
+    proceso = Xt
+  ))
+}
+```
+
+```{r Simulación del Proceso CIR Milstein, include=FALSE}
+
+set.seed(46)
+
+### Parámetros del modelo
+
+x0 = 0.05
+
+theta1 = 0.16
+
+theta2 = 2
+
+theta3 = 0.15
+
+### Parámetros de simulación
+
+t = 10
+
+n = 1000
+
+### Simulación del proceso CIR
+
+data_Milstein = CIR_Milstein (
+  x0, theta1, theta2, theta3, t, n
+)
+```
+
+
+```{r Gráfica de Trayectoria Mediante Milstein, include = FALSE,  fig.cap="Trayectoria del proceso CIR mediante Milstein",fig.width=8, fig.height=5, out.width="72%"}
+
+ggplot(data_Milstein, aes(x = tiempo, y = proceso)) +
+  geom_line() +
+  geom_hline(
+    yintercept = theta1 / theta2,
+    color = "red",
+    linetype = "dashed"
+  ) +
+  labs(
+    title = "Simulación mediante Milstein",
+    subtitle = paste0(
+      "x0 = ", x0,
+      " | theta1 = ", theta1,
+      " | theta2 = ", theta2,
+      " | theta3 = ", theta3,
+      " | T = ", t,
+      " | n = ", n
+    ),
+    x = "Tiempo",
+    y = expression(X[t])
+  ) +
+  theme_minimal()
+
+```
+
+```{r Comparacion de Trayectorias, include=FALSE}
+
+data_exacta$Metodo = "Exacto"
+data_Euler$Metodo = "Euler - Maruyama"
+data_Milstein$Metodo = "Milstein"
+
+data_comparacion = bind_rows(
+  data_exacta,
+  data_Euler,
+  data_Milstein
+)
+
+```
+
+```{r Gráfica Comparativa de Trayectorias del Modelo CIR, echo=FALSE,fig.cap="Comparativa de trayectorias del modelo CIR", fig.width=7, fig.height=4, fig.pos='H', out.width="65%"}
+###
+ggplot(data_comparacion,
+       aes(x = tiempo, y = proceso,
+           color = Metodo,
+           linetype = Metodo)) +
+  geom_line(linewidth = 0.5) +
+  labs(
+    title = "Trayectorias del Modelo CIR",
+    subtitle = paste0(
+      "x0 = ", x0,
+      " | theta1 = ", theta1,
+      " | theta2 = ", theta2,
+      " | theta3 = ", theta3,
+      " | T = ", t,
+      " | n = ", n
+    ),
+    x = "Tiempo (t)",
+    y = expression(X(t)),
+    color = "Método",
+    linetype = "Método"
+  ) +
+  geom_hline(
+    yintercept = theta1 / theta2,
+    linetype = "dotted",
+    color = "black"
+  ) +
+  scale_color_manual(
+    values = c(
+      "Exacto" = "#1C86EE",
+      "Euler - Maruyama" = "darkgreen",
+      "Milstein" = "purple"
+    )
+  ) +
+  scale_linetype_manual(
+    values = c(
+      "Exacto" = "solid",
+      "Euler - Maruyama" = "solid",
+      "Milstein" = "dashed"
+    )
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    plot.subtitle = element_text(hjust = 0.5)
+  )
+```
+
+Al comparar las trayectorias obtenidas mediantes los métodos propuestos notamos contraste en todos las técnicas. Sin embargo vemos que las aproximaciones de Euler y Milstein presentan un comportamiento prácticamente idéntico, al grado de que una trayectoria se superpone casi por completo con la otra. Esto se debe a que ambos métodos comparten los mismos términos de aproximación y difieren únicamente en el término de corrección que incorpora Milstein, el cual depende de la volatilidad y del tamaño del paso temporal (este comportamiento no implica que ambas aproximaciones sean equivalentes).
+
+\subsection{Comparación de Distribuciones Condicionales}
+
+Evaluaremos que nuestros métodos reproducen correctamente la dsitribución teórica del proceso CIR. Compararemos la medias y varianzas muestrasles con respecto a las teóricas, para esto simularemos 2000 realizaciones del proceso por cada método propuesto.
+
+```{r Funcion para Simulaciones, include=FALSE}
+
+simular_trayectorias = function(funcion, M, x0, theta1, theta2, theta3, t, n) {
+  replicas = replicate(
+    M,
+    funcion(x0, theta1, theta2, theta3, t, n)$proceso
+  )
+  return(replicas)
+}
+```
+
+```{r Ejecutar Simulaciones, include=FALSE}
+
+set.seed(46)
+
+M = 2000
+
+sim_exacta = simular_trayectorias(CIR_exacta, M, x0, theta1, theta2, theta3, t, n)
+sim_eu     = simular_trayectorias(CIR_Euler, M, x0, theta1, theta2, theta3, t, n)
+sim_mil    = simular_trayectorias(CIR_Milstein, M, x0, theta1, theta2, theta3, t, n)
+
+lista_simulaciones = list(
+  "Exacto"           = sim_exacta,
+  "Euler - Maruyama" = sim_eu,
+  "Milstein"         = sim_mil
+)
+```
+
+```{r Tiempos de Comparacion, include=FALSE}
+tiempos = c(t/4, t/2, t)
+
+indices = sapply(tiempos, function(x) {
+  which.min(abs(seq(0, t, length.out = n + 1) - x))
+})
+```
+
+```{r Comparacion de Media y Varianza, include=FALSE}
+resultados = map_dfr(names(lista_simulaciones), function(metodo) {
+  mat = lista_simulaciones[[metodo]]
+  
+  map_dfr(seq_along(indices), function(j) {
+    valores = mat[indices[j], ]
+    
+    tibble(
+      Metodo   = metodo,
+      Tiempo   = tiempos[j],
+      Media    = mean(valores),
+      Varianza = var(valores)
+    )
+  })
+})
+```
+
+```{r Valores Teoricos, include=FALSE}
+
+teoricos = tibble(
+  Tiempo = tiempos,
+
+  Media_Teorica =
+    (theta1 / theta2) +
+    (x0 - theta1 / theta2) * exp(-theta2 * tiempos),
+
+  Varianza_Teorica =
+    (x0 * theta3^2 / theta2) *
+    exp(-theta2 * tiempos) *
+    (1 - exp(-theta2 * tiempos)) +
+    ((theta1 / theta2) * theta3^2 / (2 * theta2)) *
+    (1 - exp(-theta2 * tiempos))^2
+)
+```
+
+```{r Comparacion de Momentos, include=FALSE}
+comparacion = resultados %>%
+  left_join(teoricos, by = "Tiempo") %>%
+  mutate(
+    Error_Media    = abs(Media - Media_Teorica),
+    Error_Varianza = abs(Varianza - Varianza_Teorica)
+  )
+```
+
+```{r Preparar Tabla de Momentos, include=FALSE}
+tabla_comparacion = comparacion %>%
+  dplyr::select(
+    Tiempo,
+    Metodo,
+    Media,
+    Media_Teorica,
+    Varianza,
+    Varianza_Teorica
+  ) %>%
+  arrange(Tiempo, factor(
+    Metodo,
+    levels = c("Exacto", "Euler - Maruyama", "Milstein")
+  ))
+```
+
+```{r Tabla Momentos, echo=FALSE}
+
+grupos_momentos = rle(as.character(tabla_comparacion$Tiempo))
+
+tabla_comparacion %>%
+  mutate(
+    across(c(Media, Media_Teorica), ~ formatC(.x, format = "f", digits = 5)),
+    across(c(Varianza, Varianza_Teorica), ~ formatC(1e4 * .x, format = "f", digits = 3))
+  ) %>%
+  dplyr::select(-Tiempo) %>%
+  knitr::kable(
+    format = "latex", booktabs = TRUE, escape = FALSE,
+    col.names = c("Método", "Empírica", "Teórica", "Empírica", "Teórica"),
+    caption = "Comparación de momentos empíricos y teóricos",
+    align = "lcccc"
+  ) %>%
+  kableExtra::add_header_above(c(" " = 1, "Media" = 2, "Varianza ($\\\\times 10^{4}$)" = 2), escape = FALSE) %>%
+  kableExtra::pack_rows(index = setNames(grupos_momentos$lengths, paste0("t = ", grupos_momentos$values))) %>%
+  kableExtra::kable_styling(full_width = FALSE, position = "center", latex_options = "hold_position")
+```
+Al comparar las medias y varianzas empíricas con sus
+valores teóricos, observamos que los tres métodos de simulación reproducen de manera satisfactoria los momentos condicionales del proceso CIR en los
+instantes analizados. Observemos que, las varianzas muestrales presentan valores muy cercanos a los teóricos, mientras que las diferencias observadas
+en las medias son relativamente pequeñas.
+
+Se nota que el método de Milstein presenta una mayor cercanía a los valores teóricos en los tiempos considerados, aunque los resultados obtenidos mediante
+la simulación exacta y Euler-Maruyama también muestran
+un comportamiento consistente con los momentos analíticos del modelo.
+
+Como complemento a esta comparación, analizaremos las distribuciones empíricas obtenidas mediante cada método, contrastándolas con la distribución teórica
+chi-cuadrada no central. Para ello, utilizaremos 2,000 realizaciones independientes por método, almacenadas en una matriz de dimensiones
+$(n+1)\times M$, donde cada columna representauna trayectoria independiente y cada fila corresponde a un instante de tiempo. 
+
+```{r Distribucion Empirica, include=FALSE}
+data_dist = map_dfr(names(lista_simulaciones), function(metodo) {
+  mat = lista_simulaciones[[metodo]]
+
+  map_dfr(seq_along(indices), function(j) {
+    tibble(
+      Metodo = metodo,
+      Tiempo = paste0("t = ", round(tiempos[j], 3)),
+      proceso = mat[indices[j], ]
+    )
+  })
+})
+```
+
+```{r Densidad Teorica, include=FALSE}
+v = 4 * theta1 / theta3^2
+
+data_teorica = map_dfr(tiempos, function(ti) {
+  ct = 2 * theta2 / (theta3^2 * (1 - exp(-theta2 * ti)))
+  lambda = 2 * ct * x0 * exp(-theta2 * ti)
+  x = seq(0, max(data_dist$proceso) * 1.05, length.out = 500)
+
+  tibble(
+    Tiempo = paste0("t = ", round(ti, 3)),
+    x = x,
+    densidad = 2 * ct * dchisq(2 * ct * x, df = v, ncp = lambda)
+  )
+})
+```
+
+```{r Grafica de Comparacion Distribuciones, echo=FALSE, fig.cap="Comparativa de Distribuciones del Modelo CIR", fig.width=7, fig.height=4, fig.pos='H', out.width="65%"}
+
+
+orden_tiempos = paste0("t = ", round(tiempos, 3))
+
+data_dist$Tiempo = factor(
+  data_dist$Tiempo,
+  levels = orden_tiempos
+)
+
+data_teorica$Tiempo = factor(
+  data_teorica$Tiempo,
+  levels = orden_tiempos
+)
+
+ ggplot(data_dist, aes(x = proceso, color = Metodo)) +
+  geom_density(linewidth = 0.7) +
+  geom_line(
+    data = data_teorica,
+    aes(x = x, y = densidad),
+    inherit.aes = FALSE,
+    color = "black",
+    linewidth = 0.9,
+    linetype = "dashed"
+  ) +
+  facet_wrap(~Tiempo, scales = "free") +
+  labs(
+    title = "Comparación de Distribuciones Condicionales del CIR",
+    subtitle = "Densidades empíricas y densidad teórica",
+    x = expression(X(t)),
+    y = "Densidad",
+    color = "Método"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    plot.subtitle = element_text(hjust = 0.5)
+  )
+```
+Se observa que las densidades empíricas obtenidas por medio de los tres métodos de simulación presentan una considerable similitud con la densidad teórica del proceso CIR en los distintos instantes de tiempo considerados.
+
+Aunque existen pequeñas diferencias en la región de mayor densidad y en las colas de las distribuciones, no se observan diferencias visuales importantes. Estos resultados son coherentes con la comparación de los momentos
+condicionales que ya realizamos. 
+
+Para complementar este análisis gráfico, realizaremos pruebas de bondad de ajuste de Kolmogorov-Smirnov para cada método y cada instante de tiempo.
+
+```{r Prueba de Bondad de Ajuste, include=FALSE}
+
+v = 4 * theta1 / theta3^2
+
+resultados_ks = map_dfr(names(lista_simulaciones), function(metodo) {
+  mat = lista_simulaciones[[metodo]]
+
+  map_dfr(seq_along(indices), function(j) {
+    ti = tiempos[j]
+
+    ct = 2 * theta2 / (theta3^2 * (1 - exp(-theta2 * ti)))
+    lambda = 2 * ct * x0 * exp(-theta2 * ti)
+
+    # Reescalamos la muestra para compararla con la chi-cuadrada no central
+    muestra_reescalada = 2 * ct * mat[indices[j], ]
+
+    prueba = ks.test(
+      muestra_reescalada,
+      "pchisq",
+      df = v,
+      ncp = lambda
+    )
+
+    tibble(
+      Tiempo = ti,
+      Metodo = metodo,
+      Estadistico = as.numeric(prueba$statistic),
+      P_valor = prueba$p.value
+    )
+  })
+}) %>%
+  arrange(Tiempo, factor(
+    Metodo,
+    levels = c("Exacto", "Euler - Maruyama", "Milstein")
+  ))
+```
+
+```{r Resultados de l KS, echo=FALSE}
+
+grupos_ks = rle(as.character(resultados_ks$Tiempo))
+
+resultados_ks %>%
+  dplyr::select(-Tiempo) %>%
+  knitr::kable(
+    format = "latex", booktabs = TRUE, escape = FALSE,
+    digits = 4,
+    col.names = c("Método", "Estadístico $D$", "p-valor"),
+    caption = "Prueba de bondad de ajuste de Kolmogorov-Smirnov por tiempo y método",
+    align = "lcc"
+  ) %>%
+  kableExtra::pack_rows(index = setNames(grupos_ks$lengths, paste0("t = ", grupos_ks$values))) %>%
+  kableExtra::kable_styling(full_width = FALSE, position = "center", latex_options = "hold_position")
+```
+
+Tenemos un nivel de alfa del $5\%$, los resultados de la prueba nos muestran
+que, para ninguno de los métodos y tiempos propuestos, existe evidencia estadística suficiente para rechazar la hipótesis nula nos dice que las observaciones provienen de la distribución teórica del proceso CIR.
+
+Veamos que el método de Milstein tenemos los menores valores del estadístico $D$ en los tres momentos del tiempo, lo que indica una menor diferencia entre las distribuciones empíricas y teóricas en este experimento. Por otra parte,
+Euler-Maruyama presenta su mayor diferencia en $t=10$, con un p-valor de 0.0624, aunque este permanece por encima del nivel de significancia establecido.
+
+Estos resultados coinciden con las gráficas y la comparación de los momentos condicionales realizados anteriormente, lo que proporciona una buena evidencia
+sobre el desempeño de los tres métodos de simulación bajo los parámetros.
+
+
+\subsection{Comportamiento Estacionario}
+
+Análogmanete analizaremos el comportamiento estacionario del proceso. Usaremos las observaciones del tiempo final  $T=10$ de las 2,000 trayectorias simuladas por cada método.
+
+Vamos a comparar la media, varianza y de las densidades empíricas en los tiempos mencionados que corresponden a la distribución estacionaria teórica. 
+
+```{r estacionario-parametros, include=FALSE}
+
+# Parámetros teóricos de la distribución Gamma estacionaria
+
+alpha_est = 2 * theta1 / theta3^2  # shape
+beta_est  = 2 * theta2 / theta3^2  # rate
+
+media_est_teo = theta1 / theta2
+var_est_teo   = (theta1 * theta3^2) / (2 * theta2^2)
+
+# Extraemos las M observaciones en el tiempo final t = T
+
+data_estacionaria = map_dfr(names(lista_simulaciones), function(metodo) {
+  mat = lista_simulaciones[[metodo]]
+  tibble(
+    Metodo = metodo,
+    proceso = mat[n + 1, ]
+  )
+}) %>%
+  mutate(Metodo = factor(
+    Metodo,
+    levels = c("Exacto", "Euler - Maruyama", "Milstein")
+  ))
+```
+
+```{r Tabla Estacionaria, include=FALSE}
+
+tabla_estacionaria = data_estacionaria %>%
+  group_by(Metodo) %>%
+  summarise(
+    Media_Empirica    = mean(proceso),
+    Media_Teorica     = media_est_teo,
+    Varianza_Empirica = var(proceso),
+    Varianza_Teorica  = var_est_teo,
+    KS_Estadistico    = as.numeric(
+      ks.test(proceso, "pgamma", shape = alpha_est, rate = beta_est)$statistic
+    ),
+    KS_Pvalor = ks.test(
+      proceso, "pgamma", shape = alpha_est, rate = beta_est
+    )$p.value,
+    .groups = "drop"
+  )
+```
+
+```{r Comparación de Comportamiento, echo=FALSE}
+
+tabla_estacionaria %>%
+  mutate(
+    across(c(Media_Empirica, Media_Teorica), ~ formatC(.x, format = "f", digits = 5)),
+    across(c(Varianza_Empirica, Varianza_Teorica), ~ formatC(1e4 * .x, format = "f", digits = 3)),
+    across(c(KS_Estadistico, KS_Pvalor), ~ formatC(.x, format = "f", digits = 4))
+  ) %>%
+  knitr::kable(
+    format = "latex", booktabs = TRUE, escape = FALSE,
+    col.names = c("Método", "Empírica", "Teórica", "Empírica", "Teórica", "Estadístico $D$", "p-valor"),
+    caption = "Comparación del comportamiento estacionario frente a la distribución Gamma teórica",
+    align = "lcccccc"
+  ) %>%
+  kableExtra::add_header_above(c(" " = 1, "Media" = 2, "Varianza ($\\\\times 10^{4}$)" = 2, "Prueba KS" = 2), escape = FALSE) %>%
+  kableExtra::kable_styling(full_width = FALSE, position = "center", latex_options = "hold_position")
+```
+
+```{r Gráfica de Comportamiento Estacionario, echo=FALSE, fig.cap="Distribución Estacionaria del Modelo CIR", fig.width=7, fig.height=4, fig.pos='H', out.width="65%"}
+
+x_grid = seq(
+  min(data_estacionaria$proceso) * 0.9,
+  max(data_estacionaria$proceso) * 1.05,
+  length.out = 500
+)
+
+df_gamma_teo = tibble(
+  x = x_grid,
+  densidad = dgamma(x_grid, shape = alpha_est, rate = beta_est)
+)
+
+ggplot(data_estacionaria, aes(x = proceso, color = Metodo)) +
+  geom_density(linewidth = 0.8) +
+  geom_line(
+    data = df_gamma_teo,
+    aes(x = x, y = densidad),
+    inherit.aes = FALSE,
+    color = "black",
+    linewidth = 1,
+    linetype = "dashed"
+  ) +
+  labs(
+    title = "Distribución Estacionaria del Modelo CIR en t = T",
+    subtitle = sprintf(
+      "Comparación contra Gamma(shape = %.2f, rate = %.2f)",
+      alpha_est, beta_est
+    ),
+    x = expression(X(T)),
+    y = "Densidad",
+    color = "Método"
+  ) +
+  theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    plot.subtitle = element_text(hjust = 0.5)
+  )
+```
+Al observar de manera gráfica nuestras distribuciones empíricas obtenidas mediante los tres métodos de simulación presentan una buena aproximación a la
+distribución Gamma estacionaria del proceso CIR.Aunque existen pequeñas diferencias alrededor de la moda y en las colas, las densidades mantienen un comportamiento similar al de la distribución teórica.Estos resultados son acordes con la propiedad de reversión a la media del modelo y con la convergencia de su distribución hacia la estacionariedad. Para nuestro $T=10$, el efecto de la condición inicial no importa mucho.
+
+
+\section{Estimación de Parámetros vía Máxima Verosimilitud}
+
+La estimación por máxima verosimilitud de los parámetros
+de un proceso de difusión requiere, un conjunto de condiciones de regularidad para garantizar las propiedades estadísticas de los estimadores. A continuación,
+se presentan algunas de las condiciones habituales utilizadas en el estudio de estos métodos.
+
+\textbf{Crecimiento Lineal:} Existe una constante K independiente de $\theta$ tal que para todo x
+
+
+
+$$
+|b(x,\theta)| + |\sigma(x,\theta)| \leq K(1+|x|)
+$$
+\textbf{Lipschitz Global:} Existe una cnstante K independiente de $\theta$ tal que 
+
+$$
+|b(x,\theta)-b(y,\theta)| + |\sigma(x,\theta)-\sigma(y,\theta)| \leq K|x-y|
+$$
+
+\textbf{Coeficiente de Difución Positivos:} 
+
+$$
+\inf_{x} \sigma^{2}(x,\theta) > 0 
+$$
+
+\textbf{Momentos Finitos:} Para todo $k>0$ todo los momentos de orden k del proceso de difusion existen y son tales que 
+
+
+$$
+\sup_{0\leq t\leq T} \mathbf{E}[|X_t|^k]<\infty.
+$$
+
+\textbf{Coefcieintes Suavizados:} los dos coeficientes b y $\sigma$ y sus derivadas en $\theta$ (hasta orden 3) son suaves en x y de orden de crecimiento polinómico en x de manera uniforme en $\theta$. 
+
+Está ultima suposición usualmente se específica de manera diferentes para distintos métodos. Este conjunto de suposiciones también se completa con condiciones técnicas para asegurar la tasa de convergencia adecuada y la existencia de información de Fisher del experimento. Cuando los parámetros en los coeficientes de deriva y difusión están separados, la tasa de convergencia siempre es más rápida para el parámetro en el coeficiente de difusión. Usualmente, la tasa de convergencia para la parte de difusión es $\sqrt{n}$ y bajo la condición $n \Delta_{n}^{3} \to 0$ el estimador de los paramétros de deriva tienen una tasa de convergencia de  $\sqrt{n\Delta_{n}}$ (en algunos casos requerimos que $n\Delta_{n}^{2} \to 0$). 
+
+
+En particular, el proceso CIR no satisface la condición
+de Lipschitz global para el coeficiente de difusión ni la condición anterior puesto que $\sigma^2(x)=\theta_3^2x$ puede tomar valores  cercanos a cero. Además, la función de difusión no es diferenciable en la frontera $x=0$.
+
+
+
+El factor $c_i$ corresponde al jacobiano del cambio de variable. Debido a que el proceso CIR tiene la propiedad de Markov, la densidad conjunta condicionada al valor inicial se puede expresar como el producto de las densidades de transición:
+
+$$
+f(x_1,\ldots,x_n\mid x_0)
+=
+\prod_{i=1}^{n}f(x_i\mid x_{i-1})
+\implies
+L(\theta_1,\theta_2,\theta_3)
+=
+\prod_{i=1}^{n}
+2c_i p_{\chi'^2(v,\lambda_i)}(2c_ix_i)
+$$
+Aplicando logaritmos y utilizando las propiedades del producto, obtenemos la función de log-verosimilitud:
+
+
+$$
+\ell(\theta_1,\theta_2,\theta_3)
+=
+\sum_{i=1}^{n}
+\left[
+\log(2c_i)+
+\log p_{\chi'^2(v,\lambda_i)}(2c_ix_i)
+\right]
+$$
+
+El objetivo consiste en encontrar los valores de los parámetros que maximicen esta expresión:
+
+$$
+(\widehat{\theta}_1,\widehat{\theta}_2,\widehat{\theta}_3)
+=
+\underset{\theta_1,\theta_2,\theta_3>0}{\operatorname{arg\,max}}
+\ \ell(\theta_1,\theta_2,\theta_3)
+$$
+Donde los parámetros son: 
+
+$$
+c_i=
+\frac{2\theta_2}
+{\theta_3^2(1-e^{-\theta_2\Delta t_i})},
+\qquad
+v=\frac{4\theta_1}{\theta_3^2},
+\qquad
+\lambda_i=2c_ix_{i-1}e^{-\theta_2\Delta t_i}.
+$$
+
+
+```{r Aplicación de la Función log-verosimilitud, include=FALSE}
+CIR_logverosimilitud = function(parametros, r, dt){
+
+  ### Verificación de Parámetros
+
+  if(!is.numeric(parametros) || length(parametros) != 3 ||
+     any(!is.finite(parametros)) || any(parametros <= 0)){
+
+    stop("Error: los parámetros deben ser positivos y finitos")
+  }
+
+  if(!is.numeric(r) || length(r) < 2 ||
+     any(!is.finite(r)) || any(r <= 0)){
+
+    stop("Error: las observaciones deben ser positivas y finitas")
+  }
+
+  if(!is.numeric(dt) ||
+     !(length(dt) == 1 || length(dt) == length(r) - 1) ||
+     any(!is.finite(dt)) || any(dt <= 0)){
+
+    stop("Error: dt debe ser positivo, finito y compatible con las observaciones")
+  }
+
+  ### Parejas de Observaciones Consecutivas
+
+  r_anterior = r[1:(length(r) - 1)]
+  r_actual = r[2:length(r)]
+
+  ### Intervalos de Tiempo
+
+  if(length(dt) == 1){
+    dt = rep(dt, length(r) - 1)
+  }
+
+  ### Parámetros de la Distribución
+
+  theta1 = parametros[1]
+  theta2 = parametros[2]
+  theta3 = parametros[3]
+
+  ct = 4 * theta2 / (theta3^2 * (-expm1(-theta2 * dt)))
+
+  v = 4 * theta1 / theta3^2
+
+  lambda = ct * r_anterior * exp(-theta2 * dt)
+
+  ### Función de Log-Verosimilitud
+
+  log_densidad = log(ct) +
+    dchisq(
+      ct * r_actual,
+      df = v,
+      ncp = lambda,
+      log = TRUE
+    )
+
+  if(any(!is.finite(log_densidad))){
+    return(-Inf)
+  }
+
+  ### Resultados
+
+  return(sum(log_densidad))
+
+}
+```
+
+Para maximizar la función de log-verosimilitud utilizamos
+L-BFGS-B. para que la optimización se realice sobre los logaritmos de los parámetros, esto nos permite establecer la positividad. También consideramos cuatro conjuntos de valores iniciales y seleccionamos, entre las soluciones
+que alcanzan la convergencia, aquella que presenta el mayor valor de log-verosimilitud.
+
+
+```{r Estimación por máxima verosimilitud, include=FALSE}
+
+### Estimacion CIR por maxima verosimilitud
+
+CIR_mle_LBFGSB = function(
+
+  r, dt,
+
+  limites_inf = c(
+    theta1 = 0.0001,
+    theta2 = 0.0001,
+    theta3 = 0.0001
+  ),
+
+  limites_sup = c(
+    theta1 = 100,
+    theta2 = 100,
+    theta3 = 100
+  ),
+
+  iniciales = NULL
+
+){
+
+  ### Verificacion de datos
+
+  if(!is.numeric(r) || length(r) < 4 ||
+     any(!is.finite(r)) || any(r <= 0)){
+    stop("Observaciones incorrectas")
+  }
+
+  if(!is.numeric(dt) ||
+     !(length(dt) == 1 || length(dt) == length(r)-1) ||
+     any(!is.finite(dt)) || any(dt <= 0)){
+    stop("Intervalos de tiempo incorrectos")
+  }
+
+  ### Valores iniciales originales
+
+  if(is.null(iniciales)){
+
+    iniciales = rbind(
+      c(0.015, 0.5, 0.05),
+      c(0.050, 1.0, 0.10),
+      c(0.300, 3.0, 0.20),
+      c(0.750, 5.0, 0.30)
+    )
+
+  }
+
+  ### Verificacion de limites
+
+  if(length(limites_inf) != 3 ||
+     length(limites_sup) != 3 ||
+     any(!is.finite(limites_inf)) ||
+     any(!is.finite(limites_sup)) ||
+     any(limites_inf <= 0) ||
+     any(limites_sup <= limites_inf)){
+    stop("Limites incorrectos")
+  }
+
+  ### Verificacion de inicializaciones
+
+  if(!is.matrix(iniciales) ||
+     !is.numeric(iniciales) ||
+     ncol(iniciales) != 3 ||
+     nrow(iniciales) < 1 ||
+     any(!is.finite(iniciales)) ||
+     any(iniciales <= 0)){
+    stop("Inicializaciones incorrectas")
+  }
+
+  ### Ajustar inicializaciones a los limites
+
+  for(j in seq_len(nrow(iniciales))){
+
+    iniciales[j,] = pmin(
+      pmax(
+        iniciales[j,],
+        limites_inf * 1.01
+      ),
+      limites_sup * 0.99
+    )
+
+  }
+
+  ### Funcion objetivo
+
+  objetivo = function(par){
+
+    parametros = exp(par)
+
+    valor = tryCatch(
+
+      CIR_logverosimilitud(
+        parametros,
+        r,
+        dt
+      ),
+
+      error = function(e) -Inf
+
+    )
+
+    if(!is.finite(valor)){
+      return(1e100)
+    }
+
+    return(-valor)
+
+  }
+
+  ### Optimizacion L-BFGS-B
+
+  ajustes = vector("list", nrow(iniciales))
+
+  for(j in seq_len(nrow(iniciales))){
+
+    ajustes[[j]] = tryCatch(
+
+      optim(
+
+        par = log(iniciales[j,]),
+
+        fn = objetivo,
+
+        method = "L-BFGS-B",
+
+        lower = log(limites_inf),
+
+        upper = log(limites_sup),
+
+        control = list(
+          maxit = 2000,
+          factr = 1e7,
+          pgtol = 1e-6,
+          ndeps = rep(1e-6, 3)
+        )
+
+      ),
+
+      error = function(e) NULL
+
+    )
+
+  }
+
+  ### Comparacion de resultados
+
+  resultados = data.frame(
+    Inicio = seq_len(nrow(iniciales)),
+    theta1 = NA_real_,
+    theta2 = NA_real_,
+    theta3 = NA_real_,
+    logverosimilitud = NA_real_,
+    convergencia = NA_integer_
+  )
+
+  for(j in seq_len(nrow(iniciales))){
+
+    ajuste = ajustes[[j]]
+
+    if(is.null(ajuste)){
+      next
+    }
+
+    estimados = exp(ajuste$par)
+
+    resultados[j, 2:4] = estimados
+
+    resultados$convergencia[j] = ajuste$convergence
+
+    if(is.finite(ajuste$value) && ajuste$value < 1e99){
+
+      resultados$logverosimilitud[j] = -ajuste$value
+
+    }
+
+  }
+
+  ### Seleccion de la mejor solucion
+
+  validos = which(
+    resultados$convergencia == 0 &
+    is.finite(resultados$logverosimilitud)
+  )
+
+  if(length(validos) == 0){
+    stop("Ninguna optimizacion obtuvo convergencia")
+  }
+
+  mejor = validos[
+    which.max(resultados$logverosimilitud[validos])
+  ]
+
+  ### Parametros estimados
+
+  parametros_hat = c(
+    theta1 = resultados$theta1[mejor],
+    theta2 = resultados$theta2[mejor],
+    theta3 = resultados$theta3[mejor]
+  )
+
+  ### Comprobar limites
+
+  frontera = any(
+    parametros_hat <= limites_inf * 1.01 |
+    parametros_hat >= limites_sup * 0.99
+  )
+
+  ### Resultados
+
+  return(list(
+
+    parametros = parametros_hat,
+
+    logverosimilitud = resultados$logverosimilitud[mejor],
+
+    convergencia = resultados$convergencia[mejor],
+
+    frontera = frontera,
+
+    inicio_elegido = mejor,
+
+    comparacion = resultados,
+
+    ajustes = ajustes
+
+  ))
+
+}
+```
+
+
+```{r Estimación de la trayectoria simulada, include=FALSE}
+dt_exacta = diff(data_exacta$tiempo)
+
+### Estimacion por maxima verosimilitud
+
+ajuste_exacta = CIR_mle_LBFGSB(
+  r = data_exacta$proceso,
+  dt = dt_exacta
+)
+
+### Parametros estimados
+
+ajuste_exacta$parametros
+
+### Parametros verdaderos
+
+c(
+  theta1 = theta1,
+  theta2 = theta2,
+  theta3 = theta3
+)
+
+### Log-verosimilitudes
+
+log_verosimilitudes = c(
+
+  Inicial = CIR_logverosimilitud(
+    c(0.05, 1, 0.10),
+    data_exacta$proceso,
+    dt_exacta
+  ),
+
+  Verdadero = CIR_logverosimilitud(
+    c(theta1, theta2, theta3),
+    data_exacta$proceso,
+    dt_exacta
+  ),
+
+  Estimado = ajuste_exacta$logverosimilitud
+
+)
+
+log_verosimilitudes
+
+### Comparacion de optimizaciones
+
+ajuste_exacta$comparacion
+
+### Convergencia
+
+ajuste_exacta$convergencia
+
+### Comprobacion de frontera
+
+ajuste_exacta$frontera
+
+```
+
+
+```{r Tablas de la Estimacion de la Trayectoria Simulada, echo=FALSE}
+
+num = function(x, d) formatC(x, format = "f", digits = d)
+
+data.frame(
+  Cantidad = c("$\\theta_1$", "$\\theta_2$", "$\\theta_3$", "Log-verosimilitud $\\ell(\\theta)$"),
+  Verdadero = c(num(c(theta1, theta2, theta3), 4), num(log_verosimilitudes[["Verdadero"]], 3)),
+  Estimado = c(num(unname(ajuste_exacta$parametros), 4), num(log_verosimilitudes[["Estimado"]], 3))
+) %>%
+  knitr::kable(
+    format = "latex", booktabs = TRUE, escape = FALSE,
+    col.names = c("", "Valor verdadero", "Estimación"),
+    caption = "Estimación por máxima verosimilitud de la trayectoria simulada",
+    align = "lcc"
+  ) %>%
+  kableExtra::kable_styling(
+    full_width = FALSE,
+    position = "center",
+    latex_options = "hold_position"
+  )
+```
+
+Veamos que la estimación del proceso CIR se ejecuta sobre una trayectoria propuesta por nosotros, la generamos a partir de simulaciones usando el método exacto del modelo.
+Esto nos ayuda a poder realizar el ejercicio de manera "controlada". Conociendo los parámetros que utilizamos para generar los datos, asi mismo esto nos permire comparar los valores con la estimación por máxima verósimilitud. Al observar el parecido y la poca diferencia entre los parámetros verdaderos y los estimados podemos evaluar  la eficacia de la obtención de los parámetros del procedimiento een este ejercicio particular.  Veamos que tenemos una columna la cual nombramos como: "convergencia" al tener 0 nos indica que el algoritmo llegó a su criterió de finalización. Usamos diferentes valores iniciales y el algoritmo seleccionará la solución donde converga a 0 y tenga la mayor log-verosimilitud.
+
+```{r Validacion-MLE, include=FALSE}
+B = 30
+
+dt_mle = diff(data_exacta$tiempo)
+
+parametros_verdaderos = c(
+  theta1 = 0.16,
+  theta2 = 2,
+  theta3 = 0.15
+)
+
+estimaciones_mc = matrix(
+  NA_real_,
+  nrow = B,
+  ncol = 3
+)
+
+colnames(estimaciones_mc) = names(parametros_verdaderos)
+
+for(i in seq_len(B)){
+
+  ajuste = tryCatch(
+    CIR_mle_LBFGSB(
+      r = sim_exacta[, i],
+      dt = dt_mle
+    ),
+    error = function(e) NULL
+  )
+
+  if(!is.null(ajuste)){
+    estimaciones_mc[i, ] = ajuste$parametros
+  }
+
+}
+
+### Estimaciones que alcanzaron la convergencia
+
+validas = complete.cases(estimaciones_mc)
+
+estimaciones_validas = estimaciones_mc[validas, , drop = FALSE]
+
+if(sum(validas) == 0){
+  stop("Ninguna estimación alcanzó la convergencia")
+}
+
+### Comparación con los valores verdaderos
+
+errores = sweep(
+  estimaciones_validas,
+  2,
+  parametros_verdaderos,
+  "-"
+)
+
+tabla_mc = tibble(
+  Parametro = names(parametros_verdaderos),
+  Verdadero = parametros_verdaderos,
+  Media_estimada = colMeans(estimaciones_validas),
+  Sesgo = colMeans(errores),
+  RMSE = sqrt(colMeans(errores^2))
+)
+
+```
+
+```{r Tabla-validacion-MLE, echo=FALSE, fig.pos='H'}
+
+tabla_mc %>%
+  mutate(Parametro = c("$\\theta_1$", "$\\theta_2$", "$\\theta_3$")) %>%
+  knitr::kable(
+    format = "latex", booktabs = TRUE, escape = FALSE,
+    digits = c(0, 2, 5, 5, 5),
+    col.names = c("Parámetro", "Valor verdadero", "Media de las estimaciones", "Sesgo", "RMSE"),
+    caption = "Validación del estimador mediante simulaciones",
+    align = "ccccc"
+  ) %>%
+  kableExtra::kable_styling(full_width = FALSE, position = "center", latex_options = "hold_position") %>%
+  kableExtra::footnote(general = paste("Estimaciones que convergieron:", sum(validas), "de", B, "trayectorias."),
+                       general_title = "Nota:", footnote_as_chunk = TRUE, threeparttable = TRUE)
+```
+
+Al tener estos resultados, observamos que no todos los parámetros son recuperados con la misma precisión. Veamos que; los parámetros de la deriva, $\theta_1$ y $\theta_2$,nos dan una sobreestimación, así como valores elevados del RMSE respecto a sus valores verdaderos.Mientras que, el parámetro de difusión $\theta_3$ tiene un sesgo menor, obteniendo una estimación de 0.14922 en contraste a su valor de 0.15. En esta prueba podemos observar que el procedimiento de máxima verosimilitud es capaz de recuperar los parámetros del modelo con distintos grados de precisión. Creemos que son buenas estimaciones, sin embargo no olvidamos las limitaciones. 
+
+Todo esto nos lleva a ver que ya usamos trayectorias simuladas, donde conociamos sus parámetros, estos determinan su comportamiento. Ahora vamos a hacer lo mismo donde los parámetros son desconocidos. 
+
+
+\section{Aplicación a la Tasa de Eurodólares}\label{sec:eurodolar}
+
+En esta sección aplicamos el modelo CIR a una serie real de tasas de interés: la tasa que pagan los bancos fuera de Estados Unidos por depósitos en dólares a un mes, conocida como tasa de eurodólares, que obtuvimos de FRED (serie DED1). Primero estimamos los parámetros por máxima verosimilitud con \texttt{CIR\_mle\_LBFGSB}. Después simulamos trayectorias con \texttt{CIR\_exacta} para ver si se parecen a la serie real.  Por último hacemos un pronóstico sencillo con \texttt{CIR\_exacta}: estimamos con el primer  80\% de los datos y pronosticamos el 20\% restante.
+
+Aunque la serie original es diaria, trabajamos con datos mensuales por dos razones. La primera es que la precisión con la que estimamos la velocidad de reversión $\theta_2$ depende de cuántos años cubre la serie y no de cuántos datos tenga, así que usar datos diarios casi no la mejoraría. La segunda es que con datos diarios aparecen cosas que el CIR no describe, como días en que la tasa no cambia, saltos cuando la Reserva Federal cambia su tasa objetivo e intervalos irregulares por fines de semana y días festivos.
+
+
+```{r Funciones Auxiliares de la Aplicacion, include=FALSE}
+
+f1 = function(x) formatC(x, format = "f", digits = 1)
+f2 = function(x) formatC(x, format = "f", digits = 2)
+f3 = function(x) formatC(x, format = "f", digits = 3)
+f4 = function(x) formatC(x, format = "f", digits = 4)
+pct = function(x) paste0(round(100 * x), "\\%")
+
+meses_es = c("enero", "febrero", "marzo", "abril", "mayo", "junio", "julio",
+             "agosto", "septiembre", "octubre", "noviembre", "diciembre")
+fecha_es = function(f) paste(meses_es[as.integer(format(f, "%m"))], "de", format(f, "%Y"))
+
+### Colores y tema de las gráficas
+
+col_azul = "#1F4E79"
+col_rojo = "#B03A2E"
+
+tema_cir = theme_minimal() +
+  theme(
+    plot.title = element_text(hjust = 0.5),
+    plot.subtitle = element_text(hjust = 0.5),
+    panel.grid.minor = element_blank()
+  )
+
+### Último dato de cada mes (no el promedio)
+
+fin_de_mes = function(fecha, tasa){
+  data.frame(fecha = fecha, tasa = tasa) %>%
+    filter(!is.na(tasa)) %>%
+    arrange(fecha) %>%
+    mutate(mes = as.Date(format(fecha, "%Y-%m-01"))) %>%
+    group_by(mes) %>%
+    summarise(fecha = last(fecha), tasa = last(tasa), .groups = "drop")
+}
+
+### Matriz de varianzas: inversa de la hessiana de -l en el estimador
+
+matriz_covarianzas = function(r, parametros, dt = 1/12){
+
+  menos_l = function(p){
+    if(any(p <= 0)) return(1e100)
+    valor = -CIR_logverosimilitud(p, r, dt)
+    if(!is.finite(valor)) return(1e100)
+    valor
+  }
+
+  H = optimHess(unname(parametros), menos_l)
+
+  V = solve(H)
+
+  dimnames(V) = list(c("theta1", "theta2", "theta3"), c("theta1", "theta2", "theta3"))
+
+  return(V)
+}
+
+### Raíz del error cuadrático medio
+
+rmse = function(real, pronostico) sqrt(mean((real - pronostico)^2))
+```
+
+```{r Lectura de los Datos del Eurodolar, include=FALSE}
+
+### Depósito en eurodólares a 1 mes (FRED, serie DED1): diaria, en %
+
+### Ubicación del archivo CSV (se busca junto al .Rmd y en Proyecto/base_de_datos)
+
+candidatos = c(
+  "DED1.csv",
+  file.path("base_de_datos", "DED1.csv"),
+  file.path("..", "base_de_datos", "DED1.csv"),
+  file.path("..", "..", "base_de_datos", "DED1.csv")
+)
+
+ruta_ded1 = candidatos[file.exists(candidatos)][1]
+
+if(is.na(ruta_ded1)){
+  stop("No se encontró DED1.csv: colócalo junto al .Rmd o en la carpeta base_de_datos")
+}
+
+ded1 = read.csv(ruta_ded1)
+
+### Preparación de la serie
+
+euro_todo = fin_de_mes(
+  as.Date(ded1$observation_date),
+  suppressWarnings(as.numeric(ded1$DED1))
+)
+
+euro = euro_todo %>%
+  filter(mes >= as.Date("1984-01-01"),
+         mes <= as.Date("1998-12-01"))
+
+x_euro = euro$tasa / 100          # tasas en decimales
+
+n_euro = length(x_euro)
+
+T_euro = (n_euro - 1) / 12        # años que cubre la serie
+
+### Valores para describir la serie
+
+extremo = function(cual = "max"){
+  i = if(cual == "max") which.max(euro$tasa) else which.min(euro$tasa)
+  list(valor = f2(euro$tasa[i]), fecha = fecha_es(euro$mes[i]))
+}
+
+extremo_ano = function(ano, cual){
+  d = euro[format(euro$mes, "%Y") == ano, ]
+  i = if(cual == "max") which.max(d$tasa) else which.min(d$tasa)
+  list(valor = f2(d$tasa[i]), fecha = fecha_es(d$mes[i]))
+}
+
+```
+
+\subsection{Datos}
+
+Los datos vienen de FRED (\textit{Federal Reserve Economic Data}) una base de datos del Banco de la Reserva Federal de San Luis, en Estados Unidos, que posee series de tiempo económicas y financieras. Ahí cada serie tiene una clave, y la nuestra es DED1: la D indica que los datos son diarios, ED que se trata de depósitos en eurodólares (\textit{Eurodollar Deposits}) y el 1 que el plazo es de un mes. Los eurodólares son dólares depositados en bancos fuera de Estados Unidos, principalmente en Londres, y la serie registra la tasa de interés anual que pagan esos bancos por un depósito a un mes, de 1971 a 2016.
+
+Tomamos el último dato de cada mes de enero de 1984 a diciembre de 1998, lo que da $n = `r n_euro`$ observaciones mensuales ($\Delta t = 1/12$) que cubren $T = `r f1(T_euro)`$ años. Usamos el valor del último día y no el promedio del mes porque el modelo describe cuánto vale la tasa en un momento dado. Elegimos de 1984 a 1998 porque en esos años la tasa se mantiene lejos de cero y no incluye los episodios más extremos de la serie completa: las tasas de más de 20\% de 1980 y 1981 y las tasas casi en cero después de 2008. Trabajamos con las tasas en decimales (5\% = 0.05).
+
+```{r Grafica de la Serie del Eurodolar, echo=FALSE, fig.cap="\\label{fig:euroserie}Tasa de depósitos en eurodólares a un mes, último dato de cada mes.", fig.width=8, fig.height=2.8, fig.pos='H', out.width="80%"}
+
+ggplot(euro, aes(mes, tasa)) +
+  geom_line(linewidth = 0.6, colour = col_azul) +
+  labs(
+    title = "Tasa de eurodólares a un mes",
+    subtitle = "Último dato de cada mes, 1984-1998",
+    x = NULL,
+    y = "Tasa (% anual)"
+  ) +
+  tema_cir
+```
+
+En el gráfico anterior vemos que la tasa empieza en `r f2(euro$tasa[1])`\%, llega a su máximo de `r extremo("max")$valor`\% en `r extremo("max")$fecha`, baja a `r extremo_ano("1986", "min")$valor`\% en `r extremo_ano("1986", "min")$fecha`, sube a `r extremo_ano("1989", "max")$valor`\% en `r extremo_ano("1989", "max")$fecha`, llega a su mínimo de `r extremo("min")$valor`\% en `r extremo("min")$fecha` y desde 1995 se mantiene alrededor de 5.5\%. Es decir, la tasa se mueve alrededor de un nivel, con periodos largos por arriba y por abajo de él, que es el comportamiento de reversión a la media que describe el CIR.
+
+\subsection{Estimación de los Parámetros}
+
+```{r Estimacion con CIR_mle_LBFGSB, include=FALSE}
+
+ajuste_euro = CIR_mle_LBFGSB(r = x_euro, dt = 1/12)
+
+par_euro = ajuste_euro$parametros
+
+V_euro = matriz_covarianzas(x_euro, par_euro)
+
+ee_euro = sqrt(diag(V_euro))
+
+th1 = par_euro[["theta1"]]
+th2 = par_euro[["theta2"]]
+th3 = par_euro[["theta3"]]
+
+### Cantidades derivadas
+
+nivel_euro = th1 / th2
+
+grad_nivel = c(1 / th2, -th1 / th2^2, 0)
+
+ee_nivel = sqrt(drop(t(grad_nivel) %*% V_euro %*% grad_nivel))
+
+vida_euro = log(2) / th2
+
+feller_euro = 2 * th1 / th3^2
+
+alpha_euro = 2 * th1 / th3^2         # forma de la Gamma estacionaria
+escala_euro = th3^2 / (2 * th2)      # escala de la Gamma estacionaria
+de_estacionaria = sqrt(alpha_euro) * escala_euro
+
+### Errores estándar de la vida media y de la condición de Feller 
+
+ee_vida = vida_euro * ee_euro[["theta2"]] / th2
+
+grad_feller = c(2 / th3^2, 0, -4 * th1 / th3^3)
+
+ee_feller = sqrt(drop(t(grad_feller) %*% V_euro %*% grad_feller))
+
+### ¿Las cuatro búsquedas de CIR_mle_LBFGSB llegaron al mismo máximo?
+
+comp_euro = ajuste_euro$comparacion
+mismo_maximo = all(comp_euro$convergencia == 0) && diff(range(comp_euro$logverosimilitud)) < 1e-3
+```
+
+Estimamos los parámetros con \texttt{CIR\_mle\_LBFGSB}, que maximiza la log-verosimilitud exacta de la Sección 4 con el método numérico L-BFGS-B. Para asegurarnos de que el resultado no depende del punto de partida, la función repite la búsqueda desde cuatro valores iniciales distintos`r if(mismo_maximo) ', y las cuatro llegaron al mismo resultado' else ''`.
+
+En la Tabla \ref{tab:estimacioneuro} están las estimaciones con su error estándar, que mide qué tan precisa es cada una: entre más chico comparado con la estimación, más confiable es. Lo calculamos con la curvatura de la log-verosimilitud en el máximo: si baja rápido cuando nos alejamos del máximo, los datos determinan bien al parámetro y el error es chico; si es casi plana, el error es grande. La tabla también incluye tres cantidades que se calculan con los parámetros: el nivel de largo plazo  $\theta_1/\theta_2$, la vida media $\log 2/\theta_2$ y el cociente de la condición de Feller. 
+
+```{r Tabla de Estimaciones del Eurodolar, echo=FALSE}
+
+data.frame(
+  Cantidad = c("$\\theta_1$", "$\\theta_2$ (velocidad de reversión)", "$\\theta_3$ (volatilidad)",
+               "$\\theta_1/\\theta_2$ (nivel de largo plazo, \\%)", "Vida media $\\log 2/\\theta_2$ (años)",
+               "$2\\theta_1/\\theta_3^2$ (condición de Feller)"),
+  Estimacion = c(f4(th1), f3(th2), f4(th3), f2(100 * nivel_euro), f1(vida_euro), f1(feller_euro)),
+  EE = c(f4(ee_euro[["theta1"]]), f3(ee_euro[["theta2"]]), f4(ee_euro[["theta3"]]), f2(100 * ee_nivel),
+         f1(ee_vida), f1(ee_feller))
+) %>%
+  knitr::kable(
+    format = "latex", booktabs = TRUE, escape = FALSE,
+    col.names = c("Cantidad", "Estimación", "Error estándar"),
+    caption = "\\label{tab:estimacioneuro}Estimaciones por máxima verosimilitud para el eurodólar, 1984-1998",
+    align = "lcc"
+  ) %>%
+  kableExtra::kable_styling(full_width = FALSE, position = "center", latex_options = "hold_position")
+```
+
+El nivel de largo plazo estimado es de `r f2(100 * nivel_euro)`\%: el modelo dice que la tasa tiende a regresar a un valor cercano a 5.3\%. La velocidad de reversión $\widehat{\theta}_2 = `r f3(th2)`$ corresponde a una vida media de `r f1(vida_euro)` años, es decir, en promedio la distancia entre la tasa y su nivel de largo plazo se reduce a la mitad en ese tiempo. La volatilidad $\widehat{\theta}_3 = `r f4(th3)`$ indica que, con la tasa en 5\%, la desviación estándar de un cambio mensual es de unos `r f2(100 * th3 * sqrt(0.05 / 12))` pp. La condición de Feller se cumple ($2\widehat{\theta}_1/\widehat{\theta}_3^2 = `r f1(feller_euro)` > 1$), así que el proceso estimado nunca tocará el cero.
+
+Los parámetros no se estiman con la misma precisión: el error estándar de $\widehat{\theta}_3$ es apenas el `r pct(ee_euro[["theta3"]] / th3)` de la estimación, mientras que el de $\widehat{\theta}_2$ es el `r pct(ee_euro[["theta2"]] / th2)`. Esto coincide con lo que dijimos al inicio: la precisión de $\widehat{\theta}_2$ depende de cuántos años cubre la serie, y en `r f1(T_euro)` años la tasa solo alcanza a alejarse de su nivel y regresar unas cuantas veces.
+
+\subsection{Trayectorias Simuladas con los Parámetros Estimados}
+
+```{r simulacion-trayectorias-eurodolar, include=FALSE, cache=TRUE, cache.extra = c(par_euro, x_euro)}
+
+set.seed(46)
+
+M_euro = 10
+
+### Matriz de 180 x 10: cada columna es una trayectoria mensual de enero de 1984 a diciembre de 1998
+
+sim_euro = suppressWarnings(
+  simular_trayectorias(CIR_exacta, M_euro, x_euro[1], th1, th2, th3,
+                       t = (n_euro - 1) / 12, n = n_euro - 1)
+)
+```
+
+Si el modelo describe bien a los datos, la serie real debería parecerse a una trayectoria simulada con los parámetros estimados. Para comprobarlo simulamos `r M_euro` trayectorias de `r n_euro` meses con \texttt{CIR\_exacta}, empezando en el valor de enero de 1984 (`r f2(euro$tasa[1])`\%). En las Figuras \ref{fig:eurosimuladas}, \ref{fig:eurosim6} y \ref{fig:eurosim10} mostramos 3, 6 y 10 de ellas junto a la serie real.
+
+```{r Resumen de las Trayectorias, include=FALSE}
+
+### Desviación estándar de los cambios mensuales, en pp
+
+de_cambios_real = 100 * sd(diff(x_euro))
+de_cambios_sim = 100 * apply(sim_euro, 2, function(r) sd(diff(r)))
+
+### Meses en que la serie real queda fuera del rango de las simulaciones
+
+fuera_rango = euro$tasa < 100 * apply(sim_euro, 1, min) | euro$tasa > 100 * apply(sim_euro, 1, max)
+
+### Años en texto: c(1984, 1988, 1989, 1990) -> "1984 y 1988--1990"
+
+rangos_anos = function(a){
+  a = sort(unique(as.numeric(a)))
+  grupos = split(a, cumsum(c(1, diff(a) != 1)))
+  partes = sapply(grupos, function(g) if(length(g) == 1) paste(g) else paste0(g[1], "--", g[length(g)]))
+  if(length(partes) == 1) return(partes)
+  paste(paste(partes[-length(partes)], collapse = ", "), "y", partes[length(partes)])
+}
+
+anos_fuera = rangos_anos(format(euro$mes[fuera_rango], "%Y"))
+```
+
+Las simulaciones se parecen a la serie real en su forma general: empiezan en `r f2(euro$tasa[1])`\%, bajan hacia el nivel de largo plazo y se mueven alrededor de él con subidas y bajadas que duran varios años. Sus cambios mensuales también son de tamaño parecido: la desviación estándar de los cambios es de `r f2(de_cambios_real)` pp en la serie real y va de `r f2(min(de_cambios_sim))` a `r f2(max(de_cambios_sim))` pp en las simulaciones. Ninguna simulación sigue a la serie real, y no tendría por qué, porque cada trayectoria es una realización aleatoria distinta del proceso. La diferencia principal es que en algunos periodos (`r anos_fuera`) la serie real tuvo subidas o bajadas más marcadas que las `r M_euro` simulaciones.
+
+```{r Grafica de Trayectorias Simuladas del Eurodolar, echo=FALSE, fig.cap="\\label{fig:eurosimuladas}Serie real (negro) y tres trayectorias simuladas con los parámetros estimados (colores).", fig.width=8, fig.height=2.6, fig.pos='H', out.width="80%"}
+
+data.frame(mes = euro$mes, Real = euro$tasa,
+           Sim1 = 100 * sim_euro[, 1], Sim2 = 100 * sim_euro[, 2], Sim3 = 100 * sim_euro[, 3]) %>%
+  pivot_longer(-mes, names_to = "Serie", values_to = "tasa") %>%
+  ggplot(aes(mes, tasa, colour = Serie, linewidth = Serie)) +
+  geom_line() +
+  scale_colour_manual(values = c(Real = "black", Sim1 = "#E69F00", Sim2 = "#56B4E9", Sim3 = "#009E73"),
+                      labels = c(Real = "Serie real", Sim1 = "Simulada 1", Sim2 = "Simulada 2", Sim3 = "Simulada 3")) +
+  scale_linewidth_manual(values = c(Real = 0.8, Sim1 = 0.35, Sim2 = 0.35, Sim3 = 0.35), guide = "none") +
+  labs(
+    title = "Serie real y 3 trayectorias simuladas",
+    subtitle = "Parámetros estimados por máxima verosimilitud",
+    x = NULL, y = "Tasa (% anual)", colour = NULL
+  ) +
+  tema_cir +
+  theme(legend.position = "bottom")
+```
+
+```{r Funcion para Graficar Trayectorias, include=FALSE}
+
+### Serie real (negro, encima) y las primeras k trayectorias simuladas (colores)
+
+colores_sim = c("#E69F00", "#56B4E9", "#009E73", "#0072B2", "#D55E00",
+                "#CC79A7", "#999933", "#882255", "#44AA99", "#AA4499")
+
+grafica_trayectorias = function(k){
+
+  sims = data.frame(mes = euro$mes, 100 * sim_euro[, 1:k])
+  names(sims) = c("mes", paste0("Sim", 1:k))
+
+  sims_largo = pivot_longer(sims, -mes, names_to = "Serie", values_to = "tasa")
+  sims_largo$Serie = factor(sims_largo$Serie, levels = paste0("Sim", 1:k))
+
+  ggplot() +
+    geom_line(data = sims_largo, aes(mes, tasa, colour = Serie), linewidth = 0.35, alpha = 0.9) +
+    geom_line(data = euro, aes(mes, tasa), colour = "black", linewidth = 0.8) +
+    scale_colour_manual(values = setNames(colores_sim[1:k], paste0("Sim", 1:k)), guide = "none") +
+    labs(
+      title = paste("Serie real y", k, "trayectorias simuladas"),
+      subtitle = "Parámetros estimados por máxima verosimilitud",
+      x = NULL, y = "Tasa (% anual)"
+    ) +
+    tema_cir
+}
+```
+
+```{r Grafica de 6 Trayectorias Simuladas, echo=FALSE, fig.cap="\\label{fig:eurosim6}Serie real (negro) y seis trayectorias simuladas con los parámetros estimados (colores).", fig.width=8, fig.height=2.5, fig.pos='H', out.width="80%"}
+
+grafica_trayectorias(6)
+```
+
+```{r Grafica de 10 Trayectorias Simuladas, echo=FALSE, fig.cap="\\label{fig:eurosim10}Serie real (negro) y diez trayectorias simuladas con los parámetros estimados (colores).", fig.width=8, fig.height=2.5, fig.pos='H', out.width="80%"}
+
+grafica_trayectorias(10)
+```
+
+\subsection{Pronóstico con una Partición 80/20}
+
+```{r pronostico-80-20, include=FALSE, cache=TRUE, cache.extra = x_euro}
+
+n_tr = round(0.8 * n_euro)
+
+x_tr = x_euro[1:n_tr]
+x_te = x_euro[(n_tr + 1):n_euro]
+h_te = length(x_te)
+
+ajuste_tr = CIR_mle_LBFGSB(r = x_tr, dt = 1/12)
+par_tr = ajuste_tr$parametros
+
+x_T = tail(x_tr, 1)
+
+### 10,000 trayectorias con CIR_exacta desde el último dato de entrenamiento
+
+set.seed(46)
+
+M_te = 10000
+
+sim_te = suppressWarnings(
+  simular_trayectorias(CIR_exacta, M_te, x_T, par_tr[["theta1"]], par_tr[["theta2"]], par_tr[["theta3"]],
+                       t = h_te / 12, n = h_te)
+)[-1, , drop = FALSE]                           # quitamos el valor inicial (diciembre de 1995)
+
+### Pronóstico: promedio de las trayectorias en cada mes
+
+media_te = rowMeans(sim_te)
+```
+
+```{r Resumen del Pronostico 80-20, include=FALSE}
+
+nivel_tr = par_tr[["theta1"]] / par_tr[["theta2"]]
+
+rmse_cir = rmse(x_te, media_te)
+```
+
+Por último, estimamos los parámetros con el primer 80\% de los datos (`r fecha_es(euro$mes[1])` a `r fecha_es(euro$mes[n_tr])`, `r n_tr` meses) y pronosticamos el 20\% restante (`r fecha_es(euro$mes[n_tr + 1])` a `r fecha_es(euro$mes[n_euro])`, `r h_te` meses). Con los datos de entrenamiento el nivel de largo plazo estimado es de `r f2(100 * nivel_tr)`\%, muy parecido al de toda la serie. Para pronosticar, simulamos `r format(M_te, big.mark = ",")` trayectorias con \texttt{CIR\_exacta} para los `r h_te` meses de prueba, con los parámetros de entrenamiento y empezando en el último dato de entrenamiento (`r f2(100 * x_T)`\% en `r fecha_es(euro$mes[n_tr])`). Para cada mes, nuestro pronóstico es el promedio de las trayectorias simuladas. Medimos el error uasando la raíz del error cuadrático medio, $\text{RMSE} = \sqrt{\frac{1}{m}\sum_{i=1}^{m}(x_i - \widehat{x}_i)^2}$, donde $m = `r h_te`$ es el número de meses de prueba, $x_i$ la tasa observada y $\widehat{x}_i$ el pronóstico.
+
+```{r Grafica del Pronostico 80-20, echo=FALSE, fig.cap="\\label{fig:pronostico}Pronóstico del 20\\% final de la serie. La línea negra es la serie real: a la izquierda de la línea vertical están los últimos años de entrenamiento y a la derecha los datos de prueba. La línea roja es el pronóstico: el promedio de las trayectorias simuladas.", fig.width=8, fig.height=3.0, fig.pos='H', out.width="80%"}
+
+pron_graf = data.frame(
+  mes = c(euro$mes[n_tr], euro$mes[(n_tr + 1):n_euro]),
+  media = 100 * c(x_T, media_te)
+)
+
+ggplot() +
+  geom_line(data = euro %>% filter(mes > euro$mes[n_tr] - 365 * 4), aes(mes, tasa), linewidth = 0.6) +
+  geom_line(data = pron_graf, aes(mes, media), colour = col_rojo, linewidth = 0.9) +
+  geom_vline(xintercept = euro$mes[n_tr], linetype = "dashed", colour = "grey40") +
+  labs(
+    title = "Pronóstico del periodo de prueba",
+    subtitle = paste("Promedio de", format(M_te, big.mark = ","), "trayectorias simuladas desde", format(euro$mes[n_tr], "%m/%Y")),
+    x = NULL, y = "Tasa (% anual)"
+  ) +
+  tema_cir
+```
+
+En la Figura \ref{fig:pronostico} se ve que el pronóstico quedó cerca de lo que ocurrió: el RMSE es de `r f2(100 * rmse_cir)` pp, es decir, el error típico del pronóstico fue de unos `r f2(100 * rmse_cir)` puntos porcentuales. El pronóstico casi no se mueve porque el último dato de entrenamiento, `r f2(100 * x_T)`\%, ya estaba cerca del nivel de largo plazo estimado, `r f2(100 * nivel_tr)`\%; a partir de ahí solo baja poco a poco hacia ese nivel y llega a `r f2(100 * media_te[h_te])`\% en `r fecha_es(euro$mes[n_euro])`. La tasa real también se quedó cerca de ese nivel, entre `r f2(100 * min(x_te))`\% y `r f2(100 * max(x_te))`\%, y por eso el error es chico.
+
+\subsection{Discusión del Ajuste y Limitaciones}
+
+En general, el modelo CIR se ajusta bien a la tasa de eurodólares entre 1984 y 1998. Las trayectorias simuladas con los parámetros estimados se parecen a la serie real: bajan hacia el mismo nivel de largo plazo, se mueven alrededor de él durante varios años y tienen cambios mensuales de tamaño parecido. Mientras que el pronóstico del último 20\% de la serie quedó cerca de los datos. Algunas de sus limitaciones: 
+
+El error estándar de $\widehat{\theta}_2$ es el `r pct(ee_euro[["theta2"]] / th2)` de la estimación, así que la vida media de `r f1(vida_euro)` años hay que tomarla con cuidado, Mientras que el modelo usa los mismos parámetros para todo el periodo, aunque la tasa tuvo años muy agitados en los ochenta y años muy tranquilos al final de los noventa. Por eso elegimos un periodo sin episodios extremos: con toda la serie, de 1971 a 2016, un CIR con parámetros constantes no podría describir al mismo tiempo las tasas de más de 20\% de 1980 y 1981 y las tasas casi en cero después de 2008. Por ultimo al estimar con datos históricos obtenemos los parámetros bajo la medida real $P$. Para valuar bonos necesitaríamos los parámetros bajo la medida neutral al riesgo $Q$ de la Sección 1, y para eso hace falta más información, como precios de bonos a distintos plazos.
+
+\section{Conclusiónes}
+El proceso que sigue la tasa corta en el modelo CIR también se denomina a veces proceso de raíz cuadrada. La buena propiedad de reversión a la media en el modelo de Vasicek se conserva en el modelo CIR. La mala propiedad de la posible negatividad en el modelo de Vasicek se elimina en el modelo de CIR asumiendo la condición de Feller y, por tanto, se asegura que el origen es inaccesible para el proceso, en otros términos, la tasa de largo plazo no depende del nivel de tasa inicial o spot. Por otro lado, la distribución de la tasa corta en el modelo CIR no es normal ni lognormal, pero posee una distribución chi-cuadrado no central.
+
+Dentro de las ventajas que se pueden obtener del modelo CIR se encuentra que no permite tasas de interés negativas, sin embargo, en condiciones como las vividas luego de la crisis financiera de 2008, esta "gran" ventaja se ve relevada por las decisiones tomadas por algunos bancos centrales, como el Banco Central Europeo, de implementar tasas de interés negativas a los depósitos de bancos comerciales en las cuentas de alto valor en el banco central. Otra ventaja importante es que la volatilidad condicional depende de la tasa corta, lo cual hace el parámetro de volatilidad susceptible a una calibración más adecuada aunque de manera endógena.
+
+Dentro de las desventajas se pueden encontrar; la baja flexibilidad para ajustar el modelo a una estructura a término observada, el modelo no es analíticamente tratable. En torno a posibles extensiones, valdría la pena comparar el modelo CIR con los demás modelos de tasa corta, evaluar su consistencia en términos de parámetros y ajuste a datos observados empíricamente y la capacidad para capturar la dinámica de toda la curva de rendimientos.
+
+\section{Bibliografía}
+Asmussen, S., & Glynn, P. W. (2007). Stochastic simulation: Algorithms and analysis (Vol. 57). Springer.
+
+Brigo, D., & Mercurio, F. (2007). Interest rate models: Theory and practice (2.ª ed.). Springer.
+
+Cox, J. C., Ingersoll, J. E., & Ross, S. A. (1985). A theory of the term structure of interest rates. Econometrica, 53(2), 385–407. https://doi.org/10.2307/1911242
+
+Iacus, S. M. (2008). Simulation and inference for stochastic differential equations: With R examples (Vol. 486). Springer.
+
+
